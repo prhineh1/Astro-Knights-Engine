@@ -120,13 +120,3 @@ To prevent cross-set ambiguity during MVP implementation, the following products
 | **Multiplayer (2–4 Players)** | Wild turn-order token (`108`), `1/2` & `3/4` split turn cards (`109`, `112`), distinct allies, team exhaustion loss | Full base-set turn-order pool is recorded in the manifest for later phases. |
 | **Expert / Nightmare Difficulties** | Expert/Nightmare difficulty token & Nightmare level-token reverse sides | Recorded in `data/mvp_manifest.json` under `boss.difficulty_tokens` and `boss.level_tokens[*].nightmare` for future support. |
 | **Other Base-Set / Expansion Heroes & Bosses** | Remaining 5 base Knights, 3 Homeworlds, 3 Bosses, and any non-supply expansion content | Deferred until after Architect 0-815 + Silas + Ylong vertical slice passes Phase 1.4 stress testing. |
-
-## 8. Artifact Verification & Data Quality Notes
-
-During ingestion of the 82 card/board images and `Astro Knights manual.pdf`, the following data-quality findings were identified and resolved:
-
-1. **Included *The Orion System* Supply Cards (`OS01`–`OS12`, 12 copies):** Eight photographed cards in the supply folders carry `OS*` card numbers from *The Orion System* expansion (`set_id: "the_orion_system"`). Because they use only base-set keywords, all 12 copies are included directly in their respective MVP `supply_decks`:
-   - `OS01` Tactical Visor (Tech, 1), `OS02` Nova Cloud (Fuel `<=3`, 1), `OS04` Stellar Wake (Fuel `<=3`, 2), `OS06` Chronoplasm (Fuel `4+`, 2), `OS08` Energy Glaive (Weapon `<=4`, 2), `OS09` Howler (Weapon `5–6`, 1), `OS11` Virtual Sentry (Weapon `5–6`, 2), `OS12` Augmented Ballista (Weapon `7+`, 1).
-2. **Duplicate Upload in `5 and 6 cost weapon cards/`:** `IMG_2626-2X.HEIC` appeared twice in Drive with identical byte size (`2,361,807` bytes) and MD5 (`ce723d6d265138f71875e3d8505569b9`). Deduplicated to a single 2-copy entry for `#048 Scatterbeam`.
-3. **Missing `-2X` Suffix on `Mag Field` (`IMG_2617.HEIC`):** The photo filename lacks `-2X` and shows card `#023`, but *Astro Knights manual.pdf* (pp. 9, 12) explicitly depicts `Mag Field` `#024`. Recorded as `copies: 2` (`023`–`024`) with `artifact_copies_annotated: 1`, which completes the contiguous base-set supply numbering **`001`–`057`** with zero gaps (and matches the manual's exact count of `9 Tech cards`).
-4. **Boss Name Numeral (`0` vs `O`):** The Boss mat body text and `#137 Tactical Blitz` clearly print digit `0` (`Architect 0-815`). The rulebook header glyph reads ambiguously as `O-815`; listed under `name_aliases`.
