@@ -257,11 +257,11 @@
     "solo_player_cards": 3,
     "solo_boss_cards": 2,
     "recommended_solo_deck": [
-      { "card_number": "104", "subtype": "1", "label": "PLAYER 1" },
-      { "card_number": "105", "subtype": "2", "label": "PLAYER 2" },
-      { "card_number": "107", "subtype": "3", "label": "PLAYER 3" },
-      { "card_number": "113", "subtype": "boss", "label": "BOSS TURN" },
-      { "card_number": "113", "subtype": "boss", "label": "BOSS TURN" }
+      { "card_number": "104", "set_id": "astro_knights_base", "subtype": "1", "label": "PLAYER 1" },
+      { "card_number": "105", "set_id": "astro_knights_base", "subtype": "2", "label": "PLAYER 2" },
+      { "card_number": "107", "set_id": "astro_knights_base", "subtype": "3", "label": "PLAYER 3" },
+      { "card_number": "113", "set_id": "astro_knights_base", "subtype": "boss", "label": "BOSS TURN" },
+      { "card_number": "113", "set_id": "astro_knights_base", "subtype": "boss", "label": "BOSS TURN" }
     ],
     "base_set_pool": [
       { "card_number": "104", "set_id": "astro_knights_base", "name": "PLAYER 1", "subtype": "1", "copies": 2, "source_file": "turn order cards/IMG_2599-2X.HEIC" },
@@ -486,7 +486,7 @@
           "cost": 3,
           "copies": 1,
           "text": "Gain 2 {energy}.\nOR\nGain 1 {energy} for each equipped Weapon you control.",
-          "keywords": ["energy", "or", "equip"],
+          "keywords": ["energy", "or"],
           "source_file": "3 or less fuel cards/IMG_2604.HEIC"
         },
         {
@@ -1190,10 +1190,6 @@
     "duplicate_files_ignored": [
       {
         "file": "5 and 6 cost weapon cards/IMG_2626-2X.HEIC",
-        "drive_ids": [
-          "1DxG_CFd2bxUJRFj2NrAfQxAnBWISfOrY",
-          "1BHL4T5dGJDNJdtqDclI32scLXlBC44G8"
-        ],
         "md5": "ce723d6d265138f71875e3d8505569b9",
         "reason": "Two Drive uploads with identical filename, size (2,361,807 bytes), and MD5 hash; represents a single 2-copy entry (Scatterbeam, 048)."
       }

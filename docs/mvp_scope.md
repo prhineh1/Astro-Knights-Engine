@@ -70,9 +70,15 @@ Derived directly from *Astro Knights manual.pdf*:
    - **3. Draw Phase:** Put played Fuel/Tech on top of discard pile in any order; optionally discard remaining hand cards in any order; draw up to 5 cards.
 4. **Boss Turn Structure:**
    - **1. Main Phase:** Resolve `ACTIVATE:` on current level token (if any), then each minion in play from oldest to newest. (Minions never activate on the turn they enter play.)
-   - **2. Draw Phase:** If Boss deck is empty, level up (or lose if already at Max Level 6). Otherwise draw 1 card: Strikes resolve immediately and go to Boss discard (unless destroyed); Minions enter play with `base_health + level_token.minion_bonus_health` and resolve `INSTANT:`.
-5. **Ambiguity & Partial Resolution:** Resolve as much as possible when an effect cannot be fully completed. For Boss `"OR"` choices, if only one option can be fully resolved, that option must be chosen.
-6. **In-Scope Base Keywords:** `ACTIVATE`, `Ally`, `ATTACK`, `BUY`, `Destroy`, `Energy`, `EQUIP`, `Exhausted`, `INSTANT`, `OR`, `Overcharge`, `Power Up / Power Down`, `Slot`.
+   - **2. Draw Phase:**
+     - **If the Boss deck is empty**, follow these exact steps in order (leveling up does **not** replace the draw):
+       1. **Level Up:** Place the next level token on the Boss mat (replacing any previous level token) and resolve any `INSTANT:` effects printed on it. (If there are no level tokens left to place, you immediately lose the game.)
+       2. **Reshuffle:** Shuffle the Boss's discard pile facedown to form a new Boss deck.
+       3. **Draw and Resolve:** Draw a card from the newly formed Boss deck and resolve it as normal (including any extra health or modifiers granted by the new level token).
+     - **Otherwise**, draw 1 card and resolve it as normal: Strikes resolve immediately and go to Boss discard (unless destroyed); Minions enter play with `base_health + level_token.minion_bonus_health` and resolve `INSTANT:`.
+5. **Empty Supply Decks:** When the last card of a supply deck is bought or destroyed, that supply slot remains empty. Players cannot buy, gain, overcharge, or destroy a card from that pile anymore and must rely on the remaining supply decks.
+6. **Ambiguity & Partial Resolution:** Resolve as much as possible when an effect cannot be fully completed. For Boss `"OR"` choices, if only one option can be fully resolved, that option must be chosen.
+7. **In-Scope Base Keywords:** `ACTIVATE`, `Ally`, `ATTACK`, `BUY`, `Destroy`, `Energy`, `EQUIP`, `Exhausted`, `INSTANT`, `OR`, `Overcharge`, `Power Up / Power Down`, `Slot`.
 
 ## 6. Architect 0-815 Rules & Solo Deck Encoding
 
