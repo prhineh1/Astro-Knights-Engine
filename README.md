@@ -15,9 +15,19 @@ Deterministic rules engine for *Astro Knights* (base set).
 - [schemas/game_state.schema.json](schemas/game_state.schema.json) — Formal JSON Schema (Draft 2020-12) matching `GameState.to_dict()`.
 - [tests/test_schema.py](tests/test_schema.py) — Unit tests covering manifest bootstrap, JSON round-trips, ordered discard preservation, Draft 2020-12 schema conformance, and strict rejection of invalid payloads.
 
+## Setup (Virtual Environment)
+
+The runtime engine has zero third-party dependencies. Use a local `.venv` for dev/test packages (such as `jsonschema`, used to validate `schemas/game_state.schema.json` in tests):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
 ## Validate Manifest & Run Tests
 
 ```bash
-python3 scripts/validate_manifest.py
-python3 -m unittest discover -s tests -v
+.venv/bin/python scripts/validate_manifest.py
+.venv/bin/python -m unittest discover -s tests -v
 ```
