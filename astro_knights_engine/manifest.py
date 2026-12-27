@@ -58,9 +58,18 @@ def _expand_card_numbers(raw_entry: dict[str, Any]) -> list[str]:
     start, end = str(rng[0]), str(rng[1])
     if start.startswith("OS") and end.startswith("OS"):
         s_num, e_num = int(start[2:]), int(end[2:])
-        return [f"OS{n:02d}" for n in range(s_num, e_num + 1)]
-    s_num, e_num = int(start), int(end)
-    return [f"{n:03d}" for n in range(s_num, e_num + 1)]
+        nums = [f"OS{n:02d}" for n in range(s_num, e_num + 1)]
+    elif start.startswith("OS") or end.startswith("OS"):
+        raise ValueError(f"mismatched card_numbers_range prefix {rng!r} for {raw_entry.get('id', '<unknown>')}")
+    else:
+        s_num, e_num = int(start), int(end)
+        nums = [f"{n:03d}" for n in range(s_num, e_num + 1)]
+    if len(nums) != copies:
+        raise ValueError(
+            f"card_numbers_range {rng!r} for {raw_entry.get('id', '<unknown>')} "
+            f"expanded to {len(nums)} card numbers, expected copies={copies}"
+        )
+    return nums
 
 
 def _make_card_instance(cdef: CardDef, instance_id: str, card_number: str | None = None) -> CardInstance:
@@ -260,27 +269,29 @@ def build_initial_mvp_state(
             else:
                 boss_discard_instances.append(inst)
 
-    droid_instances: list[BossCardInstance] = []
-    for entry in boss_raw["droid_deck"]:
-        bcdef = BossCardDef(
-            id=entry["id"],
-            card_number=str(entry["card_number"]),
-            set_id=entry["set_id"],
-            name=entry["name"],
-            card_type=BossCardType(entry["type"]),
-            text=entry["text"],
-            keywords=tuple(entry["keywords"]),
-            health=int(entry["health"]) if entry.get("health") is not None else None,
-            player_count=entry.get("player_count"),
-            solo_start_zone=None,
-        )
-        boss_card_defs.append(bcdef)
-        for copy_idx, card_number in enumerate(_expand_card_numbers(entry), start=1):
-            droid_instances.append(
-                _make_boss_card_instance(bcdef, instance_id=f"{bcdef.id}#{copy_idx}", card_number=card_number)
+    side_deck_id: str | None = boss_raw["side_deck_id"]
+    side_deck_instances: list[BossCardInstance] = []
+    if side_deck_id is not None:
+        for entry in boss_raw[side_deck_id]:
+            bcdef = BossCardDef(
+                id=entry["id"],
+                card_number=str(entry["card_number"]),
+                set_id=entry["set_id"],
+                name=entry["name"],
+                card_type=BossCardType(entry["type"]),
+                text=entry["text"],
+                keywords=tuple(entry["keywords"]),
+                health=int(entry["health"]) if entry.get("health") is not None else None,
+                player_count=entry.get("player_count"),
+                solo_start_zone=None,
             )
-    if shuffle_decks:
-        rng.shuffle(droid_instances)
+            boss_card_defs.append(bcdef)
+            for copy_idx, card_number in enumerate(_expand_card_numbers(entry), start=1):
+                side_deck_instances.append(
+                    _make_boss_card_instance(bcdef, instance_id=f"{bcdef.id}#{copy_idx}", card_number=card_number)
+                )
+        if shuffle_decks:
+            rng.shuffle(side_deck_instances)
 
     level_tokens = tuple(
         LevelTokenDef(
@@ -333,8 +344,8 @@ def build_initial_mvp_state(
         deck=tuple(boss_deck_instances),
         discard_pile=tuple(boss_discard_instances),
         destroyed_pile=(),
-        side_deck_id="droid_deck",
-        side_deck=tuple(droid_instances),
+        side_deck_id=side_deck_id,
+        side_deck=tuple(side_deck_instances),
         side_discard_pile=(),
         minions_in_play=(),
         level_tokens=level_tokens,
@@ -349,7 +360,7 @@ def build_initial_mvp_state(
             resolved=False,
         ),
         pending_triggers=(),
-        minion_loss_threshold=10,
+        minion_loss_threshold=boss_raw["minion_loss_threshold"],
         rules=tuple(boss_raw["rules"]),
         difficulty_tokens=difficulty_tokens,
     )
@@ -380,6 +391,7 @@ def build_initial_mvp_state(
         difficulty=Difficulty(scope["difficulty"]),
         no_shuffle_player_deck=bool(scope["no_shuffle_player_deck"]),
         rng_seed=rng_seed,
+        rng_step=0,
         turn_number=0,
         phase=TurnPhase.TURN_ORDER_DRAW,
         active_player_id=None,

@@ -13,6 +13,7 @@
     "difficulty",
     "no_shuffle_player_deck",
     "rng_seed",
+    "rng_step",
     "turn_number",
     "phase",
     "active_player_id",
@@ -39,6 +40,7 @@
     "difficulty": { "type": "string", "enum": ["normal", "expert", "nightmare"] },
     "no_shuffle_player_deck": { "type": "boolean" },
     "rng_seed": { "type": "integer" },
+    "rng_step": { "type": "integer", "minimum": 0 },
     "turn_number": { "type": "integer", "minimum": 0 },
     "phase": {
       "type": "string",
@@ -53,7 +55,7 @@
         "game_over"
       ]
     },
-    "active_player_id": { "type": ["string", "null"], "minLength": 1 },
+    "active_player_id": { "$ref": "#/$defs/NullableNonEmptyString" },
     "outcome": {
       "type": "string",
       "enum": [
@@ -97,6 +99,12 @@
       "type": "string",
       "minLength": 1,
       "pattern": "\\S"
+    },
+    "NullableNonEmptyString": {
+      "oneOf": [
+        { "$ref": "#/$defs/NonEmptyString" },
+        { "type": "null" }
+      ]
     },
     "CardType": {
       "type": "string",
@@ -155,7 +163,7 @@
             { "type": "null" }
           ]
         },
-        "owner": { "type": ["string", "null"], "minLength": 1 }
+        "owner": { "$ref": "#/$defs/NullableNonEmptyString" }
       }
     },
     "CardInstance": {
@@ -193,7 +201,7 @@
           "items": { "$ref": "#/$defs/NonEmptyString" }
         },
         "health": { "type": ["integer", "null"], "minimum": 1 },
-        "player_count": { "type": ["string", "null"], "minLength": 1 },
+        "player_count": { "$ref": "#/$defs/NullableNonEmptyString" },
         "solo_start_zone": { "type": ["string", "null"], "enum": ["boss_deck", "boss_discard", null] }
       }
     },
@@ -335,8 +343,8 @@
         "level": { "type": "integer", "minimum": 2 },
         "side": { "type": "string", "enum": ["normal", "nightmare"] },
         "minion_bonus_health": { "type": "integer", "minimum": 0 },
-        "instant_text": { "type": ["string", "null"], "minLength": 1 },
-        "activate_text": { "type": ["string", "null"], "minLength": 1 }
+        "instant_text": { "$ref": "#/$defs/NullableNonEmptyString" },
+        "activate_text": { "$ref": "#/$defs/NullableNonEmptyString" }
       }
     },
     "LevelTokenDef": {
@@ -424,7 +432,7 @@
         "deck": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
         "discard_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
         "destroyed_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
-        "side_deck_id": { "type": ["string", "null"], "minLength": 1 },
+        "side_deck_id": { "$ref": "#/$defs/NullableNonEmptyString" },
         "side_deck": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
         "side_discard_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
         "minions_in_play": { "type": "array", "description": "Ordered oldest to newest.", "items": { "$ref": "#/$defs/MinionInstance" } },

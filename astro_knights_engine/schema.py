@@ -798,11 +798,12 @@ class PlayerState(SerializableSchema):
                 f"PlayerState.equipped_weapons[{idx}]",
                 "only Weapon cards may be equipped",
             )
-        _require(
-            len(self.equipped_weapons) <= self.max_slots,
-            "PlayerState.equipped_weapons",
-            f"cannot exceed max_slots ({self.max_slots})",
-        )
+        # Deliberately no upper-bound check against ``slots`` or ``max_slots``:
+        # - Losing a slot (e.g., Magnetistorm) or equipping a Weapon via a card
+        #   ability that ignores slot limits does not force an immediate discard.
+        # - If a player starts their turn with more equipped Weapons than ``slots``,
+        #   the Attack Phase enforces mandatory attacks until remaining <= ``slots``.
+        # - Normal Main Phase equips require ``len(equipped_weapons) < slots``.
         _require_tuple_type(self.active_effects, "PlayerState.active_effects")
         for idx, eff in enumerate(self.active_effects):
             _require(isinstance(eff, TurnEffect), f"PlayerState.active_effects[{idx}]", "expected TurnEffect")
@@ -1692,6 +1693,7 @@ class GameState(SerializableSchema):
     market_row: MarketRowState
     turn_order_pool: TurnOrderPoolState
     destroyed_player_cards: tuple[CardInstance, ...] = ()
+    rng_step: int = 0
 
     def __post_init__(self) -> None:
         _check_non_empty_str(self.schema_version, "GameState.schema_version")
@@ -1704,10 +1706,20 @@ class GameState(SerializableSchema):
             "GameState.expansions_included",
             "duplicate expansion set_id",
         )
+        allowed_set_ids = {self.core_set_id, *self.expansions_included}
+
+        def _check_allowed_set_id(set_id: str, path: str) -> None:
+            _require(
+                set_id in allowed_set_ids,
+                f"{path}.set_id",
+                f"set_id {set_id!r} is not in allowed sets {sorted(allowed_set_ids)}",
+            )
+
         _require(isinstance(self.mode, GameMode), "GameState.mode", "expected GameMode")
         _require(isinstance(self.difficulty, Difficulty), "GameState.difficulty", "expected Difficulty")
         _check_bool(self.no_shuffle_player_deck, "GameState.no_shuffle_player_deck")
         _check_int(self.rng_seed, "GameState.rng_seed")
+        _check_int(self.rng_step, "GameState.rng_step", minimum=0)
         _check_int(self.turn_number, "GameState.turn_number", minimum=0)
         _require(isinstance(self.phase, TurnPhase), "GameState.phase", "expected TurnPhase")
         _require(isinstance(self.outcome, GameOutcome), "GameState.outcome", "expected GameOutcome")
@@ -1725,6 +1737,7 @@ class GameState(SerializableSchema):
         keyword_map: dict[str, KeywordDef] = {}
         for idx, kw in enumerate(self.keywords):
             _require(isinstance(kw, KeywordDef), f"GameState.keywords[{idx}]", "expected KeywordDef")
+            _check_allowed_set_id(kw.set_id, f"GameState.keywords[{idx}]")
             _require(kw.id not in keyword_map, f"GameState.keywords[{idx}]", f"duplicate keyword id {kw.id!r}")
             keyword_map[kw.id] = kw
 
@@ -1733,6 +1746,7 @@ class GameState(SerializableSchema):
         card_map: dict[str, CardDef] = {}
         for idx, cdef in enumerate(self.card_catalog):
             _require(isinstance(cdef, CardDef), f"GameState.card_catalog[{idx}]", "expected CardDef")
+            _check_allowed_set_id(cdef.set_id, f"GameState.card_catalog[{idx}]")
             _require(cdef.id not in card_map, f"GameState.card_catalog[{idx}]", f"duplicate card id {cdef.id!r}")
             for kw in cdef.keywords:
                 _require(
@@ -1751,6 +1765,7 @@ class GameState(SerializableSchema):
                 f"GameState.boss_card_catalog[{idx}]",
                 "expected BossCardDef",
             )
+            _check_allowed_set_id(bcdef.set_id, f"GameState.boss_card_catalog[{idx}]")
             _require(
                 bcdef.id not in boss_card_map,
                 f"GameState.boss_card_catalog[{idx}]",
@@ -1775,6 +1790,8 @@ class GameState(SerializableSchema):
         player_ids: set[str] = set()
         for idx, player in enumerate(self.players):
             _require(isinstance(player, PlayerState), f"GameState.players[{idx}]", "expected PlayerState")
+            _check_allowed_set_id(player.set_id, f"GameState.players[{idx}]")
+            _check_allowed_set_id(player.ability.set_id, f"GameState.players[{idx}].ability")
             _require(
                 player.player_id not in player_ids,
                 f"GameState.players[{idx}]",
@@ -1790,16 +1807,59 @@ class GameState(SerializableSchema):
                 f"unknown player_id {self.active_player_id!r}",
             )
 
+        # Phase / turn / outcome consistency
+        _require(
+            (self.phase == TurnPhase.GAME_OVER) == (self.outcome != GameOutcome.IN_PROGRESS),
+            "GameState.outcome",
+            f"phase {self.phase.value!r} is inconsistent with outcome {self.outcome.value!r}",
+        )
+        if self.phase == TurnPhase.BOSS_MAIN:
+            expected_boss_phase = BossPhase.MAIN
+        elif self.phase == TurnPhase.BOSS_DRAW:
+            expected_boss_phase = BossPhase.DRAW
+        else:
+            expected_boss_phase = BossPhase.INACTIVE
+        _require(
+            self.boss.active_phase == expected_boss_phase,
+            "GameState.boss.active_phase",
+            f"expected {expected_boss_phase.value!r} during phase {self.phase.value!r}, "
+            f"got {self.boss.active_phase.value!r}",
+        )
+        if self.phase in (TurnPhase.PLAYER_ATTACK, TurnPhase.PLAYER_MAIN, TurnPhase.PLAYER_DRAW):
+            _require(
+                self.active_player_id is not None,
+                "GameState.active_player_id",
+                f"must be set during phase {self.phase.value!r}",
+            )
+        else:
+            _require(
+                self.active_player_id is None,
+                "GameState.active_player_id",
+                f"must be None during phase {self.phase.value!r}",
+            )
+
+        _check_allowed_set_id(self.homeworld.set_id, "GameState.homeworld")
+        _check_allowed_set_id(self.homeworld.ability.set_id, "GameState.homeworld.ability")
+        _check_allowed_set_id(self.boss.set_id, "GameState.boss")
         _require(
             self.boss.difficulty == self.difficulty,
             "GameState.boss.difficulty",
             "must match GameState.difficulty",
         )
+        for tok_idx, tok in enumerate(self.boss.level_tokens):
+            _check_allowed_set_id(tok.set_id, f"GameState.boss.level_tokens[{tok_idx}]")
+            _check_allowed_set_id(tok.normal.set_id, f"GameState.boss.level_tokens[{tok_idx}].normal")
+            _check_allowed_set_id(tok.nightmare.set_id, f"GameState.boss.level_tokens[{tok_idx}].nightmare")
+        if self.boss.active_level_token is not None:
+            _check_allowed_set_id(self.boss.active_level_token.set_id, "GameState.boss.active_level_token")
+        for d_idx, dtok in enumerate(self.boss.difficulty_tokens):
+            _check_allowed_set_id(dtok.set_id, f"GameState.boss.difficulty_tokens[{d_idx}]")
 
         # Cross-validate all player/supply card instances and uniqueness
         seen_card_instances: set[str] = set()
 
         def _validate_card_instance(card: CardInstance, path: str) -> None:
+            _check_allowed_set_id(card.set_id, path)
             _require(
                 card.instance_id not in seen_card_instances,
                 path,
@@ -1827,6 +1887,7 @@ class GameState(SerializableSchema):
                 for c_idx, card in enumerate(getattr(player, zone_name)):
                     _validate_card_instance(card, f"GameState.players[{p_idx}].{zone_name}[{c_idx}]")
             for e_idx, eff in enumerate(player.active_effects):
+                _check_allowed_set_id(eff.set_id, f"GameState.players[{p_idx}].active_effects[{e_idx}]")
                 _require(
                     eff.source_card_id in card_map,
                     f"GameState.players[{p_idx}].active_effects[{e_idx}].source_card_id",
@@ -1855,7 +1916,8 @@ class GameState(SerializableSchema):
             )
             _validate_card_instance(card, f"GameState.destroyed_player_cards[{c_idx}]")
 
-        # Cross-validate boss triggers keywords
+        # Cross-validate boss triggers set_id and keywords
+        _check_allowed_set_id(self.boss.exhaust_trigger.set_id, "GameState.boss.exhaust_trigger")
         for kw in self.boss.exhaust_trigger.keywords:
             _require(
                 kw in keyword_map,
@@ -1863,6 +1925,7 @@ class GameState(SerializableSchema):
                 f"unknown keyword {kw!r}",
             )
         for t_idx, trig in enumerate(self.boss.pending_triggers):
+            _check_allowed_set_id(trig.set_id, f"GameState.boss.pending_triggers[{t_idx}]")
             for kw in trig.keywords:
                 _require(
                     kw in keyword_map,
@@ -1874,6 +1937,7 @@ class GameState(SerializableSchema):
         seen_boss_instances: set[str] = set()
 
         def _validate_boss_instance(card: BossCardInstance | MinionInstance, path: str) -> None:
+            _check_allowed_set_id(card.set_id, path)
             _require(
                 card.instance_id not in seen_boss_instances,
                 path,
@@ -1901,10 +1965,11 @@ class GameState(SerializableSchema):
         for m_idx, minion in enumerate(self.boss.minions_in_play):
             _validate_boss_instance(minion, f"GameState.boss.minions_in_play[{m_idx}]")
 
-        # Cross-validate turn-order card instance uniqueness
+        # Cross-validate turn-order card set_id and instance uniqueness
         seen_to_instances: set[str] = set()
         for zone_name in ("deck", "discard_pile"):
             for c_idx, tcard in enumerate(getattr(self.turn_order_pool, zone_name)):
+                _check_allowed_set_id(tcard.set_id, f"GameState.turn_order_pool.{zone_name}[{c_idx}]")
                 _require(
                     tcard.instance_id not in seen_to_instances,
                     f"GameState.turn_order_pool.{zone_name}[{c_idx}]",
@@ -1912,6 +1977,7 @@ class GameState(SerializableSchema):
                 )
                 seen_to_instances.add(tcard.instance_id)
         if self.turn_order_pool.active_card is not None:
+            _check_allowed_set_id(self.turn_order_pool.active_card.set_id, "GameState.turn_order_pool.active_card")
             _require(
                 self.turn_order_pool.active_card.instance_id not in seen_to_instances,
                 "GameState.turn_order_pool.active_card",
@@ -1927,6 +1993,7 @@ class GameState(SerializableSchema):
             "difficulty": self.difficulty.value,
             "no_shuffle_player_deck": self.no_shuffle_player_deck,
             "rng_seed": self.rng_seed,
+            "rng_step": self.rng_step,
             "turn_number": self.turn_number,
             "phase": self.phase.value,
             "active_player_id": self.active_player_id,
@@ -1971,7 +2038,7 @@ class GameState(SerializableSchema):
                     "turn_order_pool",
                 }
             ),
-            frozenset({"destroyed_player_cards"}),
+            frozenset({"destroyed_player_cards", "rng_step"}),
         )
         return cls(
             schema_version=_check_non_empty_str(obj["schema_version"], f"{path}.schema_version"),
@@ -1981,6 +2048,7 @@ class GameState(SerializableSchema):
             difficulty=_check_enum(obj["difficulty"], Difficulty, f"{path}.difficulty"),
             no_shuffle_player_deck=_check_bool(obj["no_shuffle_player_deck"], f"{path}.no_shuffle_player_deck"),
             rng_seed=_check_int(obj["rng_seed"], f"{path}.rng_seed"),
+            rng_step=_check_int(obj.get("rng_step", 0), f"{path}.rng_step", minimum=0),
             turn_number=_check_int(obj["turn_number"], f"{path}.turn_number", minimum=0),
             phase=_check_enum(obj["phase"], TurnPhase, f"{path}.phase"),
             active_player_id=_check_optional_non_empty_str(obj["active_player_id"], f"{path}.active_player_id"),

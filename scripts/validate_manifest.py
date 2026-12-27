@@ -184,6 +184,16 @@ def main() -> int:
     boss = data["boss"]
     require(boss["set_id"] == EXPECTED_SET_ID, "boss wrong set_id")
     require(boss["health"]["start"] == 50 and boss["max_level"] == 6, "boss stats mismatch")
+    require(
+        boss["side_deck_id"] == "droid_deck" and boss["side_deck_id"] in boss,
+        "boss side_deck_id mismatch or missing target deck",
+    )
+    require(
+        isinstance(boss["minion_loss_threshold"], int)
+        and not isinstance(boss["minion_loss_threshold"], bool)
+        and boss["minion_loss_threshold"] == 10,
+        "boss minion_loss_threshold mismatch",
+    )
     validate_keywords(boss["exhaust_effect"]["keywords"], keyword_ids, "boss.exhaust_effect")
 
     seen_boss_numbers: set[int] = set()

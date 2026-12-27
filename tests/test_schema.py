@@ -41,6 +41,8 @@ from astro_knights_engine import (
     build_initial_mvp_state,
 )
 
+from astro_knights_engine.manifest import _expand_card_numbers
+
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "game_state.schema.json"
 
 
@@ -211,7 +213,7 @@ class TestRoundTripSerialization(unittest.TestCase):
             base.boss,
             health=37,
             level=2,
-            active_phase=BossPhase.MAIN,
+            active_phase=BossPhase.INACTIVE,
             active_level_token=base.boss.level_tokens[0].normal,
             deck=(base.boss.discard_pile[0], base.boss.discard_pile[1]),
             discard_pile=(base.boss.discard_pile[3], base.boss.discard_pile[2], base.boss.discard_pile[4]),
@@ -254,6 +256,7 @@ class TestRoundTripSerialization(unittest.TestCase):
 
         mid_game = replace(
             base,
+            rng_step=3,
             turn_number=3,
             phase=TurnPhase.PLAYER_MAIN,
             active_player_id=updated_player.player_id,
@@ -524,16 +527,174 @@ class TestStrictSchemaValidation(unittest.TestCase):
     def test_optional_default_fields_can_be_omitted_on_from_dict(self) -> None:
         payload = copy.deepcopy(self.valid_dict)
         del payload["destroyed_player_cards"]
+        del payload["rng_step"]
         del payload["market_row"]["destroyed_supply_cards"]
         del payload["players"][0]["active_effects"]
         del payload["turn_order_pool"]["active_card"]
         del payload["boss"]["difficulty_tokens"]
         decoded = GameState.from_dict(payload)
         self.assertEqual(decoded.destroyed_player_cards, ())
+        self.assertEqual(decoded.rng_step, 0)
         self.assertEqual(decoded.market_row.destroyed_supply_cards, ())
         self.assertEqual(decoded.players[0].active_effects, ())
         self.assertIsNone(decoded.turn_order_pool.active_card)
         self.assertEqual(decoded.boss.difficulty_tokens, ())
+
+    def test_rejects_invalid_rng_step(self) -> None:
+        negative = copy.deepcopy(self.valid_dict)
+        negative["rng_step"] = -1
+        with self.assertRaisesRegex(SchemaValidationError, "must be >= 0"):
+            GameState.from_dict(negative)
+
+        as_bool = copy.deepcopy(self.valid_dict)
+        as_bool["rng_step"] = True
+        with self.assertRaisesRegex(SchemaValidationError, "expected int"):
+            GameState.from_dict(as_bool)
+
+    def test_rejects_out_of_scope_set_ids(self) -> None:
+        bad_kw = copy.deepcopy(self.valid_dict)
+        bad_kw["keywords"][0]["set_id"] = "astro_knights_eternity"
+        with self.assertRaisesRegex(SchemaValidationError, "not in allowed sets"):
+            GameState.from_dict(bad_kw)
+
+        bad_hero = copy.deepcopy(self.valid_dict)
+        bad_hero["players"][0]["set_id"] = "astro_knights_eternity"
+        with self.assertRaisesRegex(SchemaValidationError, "not in allowed sets"):
+            GameState.from_dict(bad_hero)
+
+        bad_to = copy.deepcopy(self.valid_dict)
+        bad_to["turn_order_pool"]["deck"][0]["set_id"] = "invincible_aftermath"
+        with self.assertRaisesRegex(SchemaValidationError, "not in allowed sets"):
+            GameState.from_dict(bad_to)
+
+        bad_tok = copy.deepcopy(self.valid_dict)
+        bad_tok["boss"]["level_tokens"][0]["nightmare"]["set_id"] = "astro_knights_eternity"
+        with self.assertRaisesRegex(SchemaValidationError, "not in allowed sets"):
+            GameState.from_dict(bad_tok)
+
+        bad_trigger = copy.deepcopy(self.valid_dict)
+        bad_trigger["boss"]["exhaust_trigger"]["set_id"] = "astro_knights_eternity"
+        with self.assertRaisesRegex(SchemaValidationError, "not in allowed sets"):
+            GameState.from_dict(bad_trigger)
+
+    def test_phase_consistency_invariants(self) -> None:
+        # PLAYER_MAIN with BossPhase.MAIN rejected
+        bad_boss_active = copy.deepcopy(self.valid_dict)
+        bad_boss_active["phase"] = TurnPhase.PLAYER_MAIN.value
+        bad_boss_active["active_player_id"] = "player_1"
+        bad_boss_active["boss"]["active_phase"] = BossPhase.MAIN.value
+        with self.assertRaisesRegex(SchemaValidationError, "expected 'inactive' during phase 'player_main'"):
+            GameState.from_dict(bad_boss_active)
+
+        # BOSS_MAIN with BossPhase.INACTIVE rejected
+        bad_boss_inactive = copy.deepcopy(self.valid_dict)
+        bad_boss_inactive["phase"] = TurnPhase.BOSS_MAIN.value
+        bad_boss_inactive["boss"]["active_phase"] = BossPhase.INACTIVE.value
+        with self.assertRaisesRegex(SchemaValidationError, "expected 'main' during phase 'boss_main'"):
+            GameState.from_dict(bad_boss_inactive)
+
+        # PLAYER_MAIN without active_player_id rejected
+        missing_player = copy.deepcopy(self.valid_dict)
+        missing_player["phase"] = TurnPhase.PLAYER_MAIN.value
+        missing_player["active_player_id"] = None
+        with self.assertRaisesRegex(SchemaValidationError, "must be set during phase 'player_main'"):
+            GameState.from_dict(missing_player)
+
+        # TURN_ORDER_DRAW with active_player_id rejected
+        unexpected_player = copy.deepcopy(self.valid_dict)
+        unexpected_player["active_player_id"] = "player_1"
+        with self.assertRaisesRegex(SchemaValidationError, "must be None during phase 'turn_order_draw'"):
+            GameState.from_dict(unexpected_player)
+
+        # GAME_OVER with IN_PROGRESS rejected
+        bad_over = copy.deepcopy(self.valid_dict)
+        bad_over["phase"] = TurnPhase.GAME_OVER.value
+        bad_over["outcome"] = GameOutcome.IN_PROGRESS.value
+        with self.assertRaisesRegex(SchemaValidationError, "inconsistent with outcome"):
+            GameState.from_dict(bad_over)
+
+        # VICTORY outside GAME_OVER rejected
+        bad_win = copy.deepcopy(self.valid_dict)
+        bad_win["phase"] = TurnPhase.PLAYER_MAIN.value
+        bad_win["active_player_id"] = "player_1"
+        bad_win["outcome"] = GameOutcome.VICTORY.value
+        with self.assertRaisesRegex(SchemaValidationError, "inconsistent with outcome"):
+            GameState.from_dict(bad_win)
+
+        # Valid BOSS_MAIN and valid GAME_OVER states accepted
+        boss_turn = replace(
+            self.valid_state,
+            phase=TurnPhase.BOSS_MAIN,
+            active_player_id=None,
+            boss=replace(self.valid_state.boss, active_phase=BossPhase.MAIN),
+        )
+        self.assertEqual(GameState.from_dict(boss_turn.to_dict()), boss_turn)
+
+        game_over = replace(
+            self.valid_state,
+            phase=TurnPhase.GAME_OVER,
+            active_player_id=None,
+            outcome=GameOutcome.VICTORY,
+            boss=replace(self.valid_state.boss, active_phase=BossPhase.INACTIVE),
+        )
+        self.assertEqual(GameState.from_dict(game_over.to_dict()), game_over)
+
+    def test_equipped_weapons_may_exceed_slots_and_max_slots(self) -> None:
+        base_player = self.valid_state.players[0]
+        w1 = CardInstance(
+            instance_id="blaster#t1",
+            card_id="blaster",
+            card_number="095",
+            set_id="astro_knights_base",
+            card_type=CardType.WEAPON,
+            cost=0,
+            keywords=("attack",),
+        )
+        w2 = replace(w1, instance_id="blaster#t2")
+        # Slot loss (e.g., Magnetistorm) or slot-ignoring equip ability: no forced discard
+        over_slots = replace(base_player, slots=0, max_slots=1, equipped_weapons=(w1, w2))
+        self.assertEqual(len(over_slots.equipped_weapons), 2)
+        self.assertEqual(PlayerState.from_dict(over_slots.to_dict()), over_slots)
+
+    def test_json_schema_rejects_whitespace_nullable_strings(self) -> None:
+        import jsonschema
+
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        validator = jsonschema.Draft202012Validator(schema)
+
+        cases = [
+            ("active_player_id", lambda d: d.__setitem__("active_player_id", "   ")),
+            ("owner", lambda d: d["card_catalog"][0].__setitem__("owner", "  ")),
+            ("player_count", lambda d: d["boss_card_catalog"][0].__setitem__("player_count", "\t")),
+            ("instant_text", lambda d: d["boss"]["level_tokens"][0]["normal"].__setitem__("instant_text", " ")),
+            ("activate_text", lambda d: d["boss"]["level_tokens"][0]["normal"].__setitem__("activate_text", "   ")),
+            ("side_deck_id", lambda d: d["boss"].__setitem__("side_deck_id", "   ")),
+        ]
+        for field_name, mutate in cases:
+            with self.subTest(field=field_name):
+                payload = copy.deepcopy(self.valid_dict)
+                mutate(payload)
+                errors = list(validator.iter_errors(payload))
+                self.assertTrue(errors, f"Expected JSON Schema error for whitespace-only {field_name}")
+
+        # Negative rng_step also rejected by JSON Schema
+        neg_payload = copy.deepcopy(self.valid_dict)
+        neg_payload["rng_step"] = -1
+        self.assertTrue(list(validator.iter_errors(neg_payload)))
+
+    def test_expand_card_numbers_rejects_range_length_mismatch(self) -> None:
+        with self.assertRaisesRegex(ValueError, "expected copies=3"):
+            _expand_card_numbers(
+                {"id": "bad_base", "card_number": "001", "card_numbers_range": ["001", "002"], "copies": 3}
+            )
+        with self.assertRaisesRegex(ValueError, "expected copies=1"):
+            _expand_card_numbers(
+                {"id": "bad_os", "card_number": "OS01", "card_numbers_range": ["OS01", "OS02"], "copies": 1}
+            )
+        with self.assertRaisesRegex(ValueError, "mismatched card_numbers_range prefix"):
+            _expand_card_numbers(
+                {"id": "bad_prefix", "card_number": "001", "card_numbers_range": ["OS01", "002"], "copies": 2}
+            )
 
 
 if __name__ == "__main__":
