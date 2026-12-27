@@ -947,6 +947,8 @@
     "max_level": 6,
     "default_difficulty": "normal",
     "has_boss_track": false,
+    "side_deck_id": "droid_deck",
+    "minion_loss_threshold": 10,
     "setup": "Shuffle all of the Droid cards facedown to form the Droid deck and place it to the right of the Boss mat, as the Boss side deck. Then, flip over this mat.",
     "rules": [
       "When a Droid is defeated, place it in the Droid discard pile.",

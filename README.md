@@ -8,8 +8,26 @@ Deterministic rules engine for *Astro Knights* (base set).
 - [data/mvp_manifest.json](data/mvp_manifest.json) — Strict machine-readable manifest covering all base-set supply cards (`001`–`057`), *The Orion System* supply expansion cards (`OS01`–`OS12`), starter cards, hero/homeworld mats, turn-order cards, Architect 0-815 boss/droid decks, and level/difficulty tokens.
 - [scripts/validate_manifest.py](scripts/validate_manifest.py) — Zero-dependency validator for `data/mvp_manifest.json`.
 
-## Validate Manifest
+## Phase 1.2 Deliverables
+
+- [astro_knights_engine/schema.py](astro_knights_engine/schema.py) — Strict, frozen, JSON-serializable dataclasses for Keywords, Cards (`CardDef`, `CardInstance`, `BossCardDef`, `BossCardInstance`, `MinionInstance`), Player, Homeworld, Boss (deck, active phase, level/difficulty tokens, triggers), Market Row, Turn-Order Pool, and full `GameState`. Every active card, keyword, entity, and trigger carries an explicit `set_id`, and all discard piles are ordered sequences preserving exact play/discard order for the no-shuffle rule.
+- [astro_knights_engine/manifest.py](astro_knights_engine/manifest.py) — Deterministic loader that instantiates a validated solo MVP `GameState` from `data/mvp_manifest.json`.
+- [schemas/game_state.schema.json](schemas/game_state.schema.json) — Formal JSON Schema (Draft 2020-12) matching `GameState.to_dict()`.
+- [tests/test_schema.py](tests/test_schema.py) — Unit tests covering manifest bootstrap, JSON round-trips, ordered discard preservation, Draft 2020-12 schema conformance, and strict rejection of invalid payloads.
+
+## Setup (Virtual Environment)
+
+The runtime engine has zero third-party dependencies. Use a local `.venv` for dev/test packages (such as `jsonschema`, used to validate `schemas/game_state.schema.json` in tests):
 
 ```bash
-python3 scripts/validate_manifest.py
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+## Validate Manifest & Run Tests
+
+```bash
+.venv/bin/python scripts/validate_manifest.py
+.venv/bin/python -m unittest discover -s tests -v
 ```

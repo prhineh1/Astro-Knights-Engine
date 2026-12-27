@@ -1,0 +1,509 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/prhineh1/Astro-Knights-Engine/schemas/game_state.schema.json",
+  "title": "Astro Knights GameState",
+  "description": "Strict JSON schema for serialized Astro Knights engine game state. All discard piles are ordered arrays (index 0 = bottom/oldest, index -1 = top/most recent) to preserve exact play/discard order for the no-shuffle rule. Every card and keyword carries an explicit set_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "core_set_id",
+    "expansions_included",
+    "mode",
+    "difficulty",
+    "no_shuffle_player_deck",
+    "rng_seed",
+    "rng_step",
+    "turn_number",
+    "phase",
+    "active_player_id",
+    "outcome",
+    "keywords",
+    "card_catalog",
+    "boss_card_catalog",
+    "players",
+    "homeworld",
+    "boss",
+    "market_row",
+    "turn_order_pool",
+    "destroyed_player_cards"
+  ],
+  "properties": {
+    "schema_version": { "$ref": "#/$defs/NonEmptyString" },
+    "core_set_id": { "$ref": "#/$defs/NonEmptyString" },
+    "expansions_included": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/NonEmptyString" }
+    },
+    "mode": { "type": "string", "enum": ["solo", "multiplayer"] },
+    "difficulty": { "type": "string", "enum": ["normal", "expert", "nightmare"] },
+    "no_shuffle_player_deck": { "type": "boolean" },
+    "rng_seed": { "type": "integer" },
+    "rng_step": { "type": "integer", "minimum": 0 },
+    "turn_number": { "type": "integer", "minimum": 0 },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "setup",
+        "turn_order_draw",
+        "player_attack",
+        "player_main",
+        "player_draw",
+        "boss_main",
+        "boss_draw",
+        "game_over"
+      ]
+    },
+    "active_player_id": { "$ref": "#/$defs/NullableNonEmptyString" },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "victory",
+        "defeat_homeworld",
+        "defeat_boss_deck_exhausted",
+        "defeat_special_condition",
+        "defeat_all_players_exhausted"
+      ]
+    },
+    "keywords": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/KeywordDef" }
+    },
+    "card_catalog": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/CardDef" }
+    },
+    "boss_card_catalog": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/BossCardDef" }
+    },
+    "players": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/PlayerState" }
+    },
+    "homeworld": { "$ref": "#/$defs/HomeworldState" },
+    "boss": { "$ref": "#/$defs/BossState" },
+    "market_row": { "$ref": "#/$defs/MarketRowState" },
+    "turn_order_pool": { "$ref": "#/$defs/TurnOrderPoolState" },
+    "destroyed_player_cards": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/CardInstance" }
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "NullableNonEmptyString": {
+      "oneOf": [
+        { "$ref": "#/$defs/NonEmptyString" },
+        { "type": "null" }
+      ]
+    },
+    "CardType": {
+      "type": "string",
+      "enum": ["Fuel", "Tech", "Weapon"]
+    },
+    "BossCardType": {
+      "type": "string",
+      "enum": ["Strike", "Minion", "Minion-Droid"]
+    },
+    "SupplyDeckId": {
+      "type": "string",
+      "enum": ["tech", "fuel_le3", "fuel_ge4", "weapon_le4", "weapon_56", "weapon_ge7"]
+    },
+    "KeywordDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "set_id", "description"],
+      "properties": {
+        "id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "description": { "$ref": "#/$defs/NonEmptyString" }
+      }
+    },
+    "AbilityDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["set_id", "timing", "cost", "text"],
+      "properties": {
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "timing": { "type": "string", "enum": ["main_phase", "any_player_main_phase"] },
+        "cost": { "$ref": "#/$defs/NonEmptyString" },
+        "text": { "$ref": "#/$defs/NonEmptyString" }
+      }
+    },
+    "CardDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "card_number", "set_id", "name", "card_type", "cost", "text", "keywords", "supply_deck", "owner"],
+      "properties": {
+        "id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "card_type": { "$ref": "#/$defs/CardType" },
+        "cost": { "type": "integer", "minimum": 0 },
+        "text": { "$ref": "#/$defs/NonEmptyString" },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        },
+        "supply_deck": {
+          "oneOf": [
+            { "$ref": "#/$defs/SupplyDeckId" },
+            { "type": "null" }
+          ]
+        },
+        "owner": { "$ref": "#/$defs/NullableNonEmptyString" }
+      }
+    },
+    "CardInstance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "card_id", "card_number", "set_id", "card_type", "cost", "keywords"],
+      "properties": {
+        "instance_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_type": { "$ref": "#/$defs/CardType" },
+        "cost": { "type": "integer", "minimum": 0 },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        }
+      }
+    },
+    "BossCardDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "card_number", "set_id", "name", "card_type", "text", "keywords", "health", "player_count", "solo_start_zone"],
+      "properties": {
+        "id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "card_type": { "$ref": "#/$defs/BossCardType" },
+        "text": { "$ref": "#/$defs/NonEmptyString" },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        },
+        "health": { "type": ["integer", "null"], "minimum": 1 },
+        "player_count": { "$ref": "#/$defs/NullableNonEmptyString" },
+        "solo_start_zone": { "type": ["string", "null"], "enum": ["boss_deck", "boss_discard", null] }
+      }
+    },
+    "BossCardInstance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "card_id", "card_number", "set_id", "card_type", "keywords"],
+      "properties": {
+        "instance_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_type": { "$ref": "#/$defs/BossCardType" },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        }
+      }
+    },
+    "MinionInstance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance_id",
+        "card_id",
+        "card_number",
+        "set_id",
+        "name",
+        "card_type",
+        "current_health",
+        "max_health",
+        "entered_play_turn",
+        "keywords",
+        "has_activated_this_turn"
+      ],
+      "properties": {
+        "instance_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "card_type": { "type": "string", "enum": ["Minion", "Minion-Droid"] },
+        "current_health": { "type": "integer", "minimum": 1 },
+        "max_health": { "type": "integer", "minimum": 1 },
+        "entered_play_turn": { "type": "integer", "minimum": 0 },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        },
+        "has_activated_this_turn": { "type": "boolean" }
+      }
+    },
+    "TurnEffect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect_id", "source_card_id", "set_id", "description", "remaining_uses"],
+      "properties": {
+        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
+        "source_card_id": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "description": { "$ref": "#/$defs/NonEmptyString" },
+        "remaining_uses": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "PlayerState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "player_id",
+        "hero_id",
+        "set_id",
+        "name",
+        "health",
+        "max_health",
+        "is_exhausted",
+        "slots",
+        "max_slots",
+        "slot_gain_cost_energy",
+        "power",
+        "max_power",
+        "power_gain_cost_energy",
+        "energy",
+        "ability",
+        "hand",
+        "deck",
+        "discard_pile",
+        "play_area",
+        "equipped_weapons",
+        "active_effects"
+      ],
+      "properties": {
+        "player_id": { "$ref": "#/$defs/NonEmptyString" },
+        "hero_id": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "health": { "type": "integer", "minimum": 0 },
+        "max_health": { "type": "integer", "minimum": 1 },
+        "is_exhausted": { "type": "boolean" },
+        "slots": { "type": "integer", "minimum": 0 },
+        "max_slots": { "type": "integer", "minimum": 1 },
+        "slot_gain_cost_energy": { "type": "integer", "minimum": 0 },
+        "power": { "type": "integer", "minimum": 0 },
+        "max_power": { "type": "integer", "minimum": 1 },
+        "power_gain_cost_energy": { "type": "integer", "minimum": 0 },
+        "energy": { "type": "integer", "minimum": 0 },
+        "ability": { "$ref": "#/$defs/AbilityDef" },
+        "hand": { "type": "array", "items": { "$ref": "#/$defs/CardInstance" } },
+        "deck": { "type": "array", "description": "Ordered: index 0 = top, index -1 = bottom.", "items": { "$ref": "#/$defs/CardInstance" } },
+        "discard_pile": { "type": "array", "description": "Ordered list preserving exact play/discard order for the no-shuffle rule: index 0 = bottom (oldest), index -1 = top (most recent).", "items": { "$ref": "#/$defs/CardInstance" } },
+        "play_area": { "type": "array", "items": { "$ref": "#/$defs/CardInstance" } },
+        "equipped_weapons": { "type": "array", "items": { "$ref": "#/$defs/CardInstance" } },
+        "active_effects": { "type": "array", "items": { "$ref": "#/$defs/TurnEffect" } }
+      }
+    },
+    "HomeworldState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["homeworld_id", "card_number", "set_id", "name", "health", "max_health", "power", "max_power", "ability"],
+      "properties": {
+        "homeworld_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "health": { "type": "integer", "minimum": 0 },
+        "max_health": { "type": "integer", "minimum": 1 },
+        "power": { "type": "integer", "minimum": 0 },
+        "max_power": { "type": "integer", "minimum": 1 },
+        "ability": { "$ref": "#/$defs/AbilityDef" }
+      }
+    },
+    "LevelTokenSide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["set_id", "level", "side", "minion_bonus_health", "instant_text", "activate_text"],
+      "properties": {
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "level": { "type": "integer", "minimum": 2 },
+        "side": { "type": "string", "enum": ["normal", "nightmare"] },
+        "minion_bonus_health": { "type": "integer", "minimum": 0 },
+        "instant_text": { "$ref": "#/$defs/NullableNonEmptyString" },
+        "activate_text": { "$ref": "#/$defs/NullableNonEmptyString" }
+      }
+    },
+    "LevelTokenDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "set_id", "normal", "nightmare"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 2 },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "normal": { "$ref": "#/$defs/LevelTokenSide" },
+        "nightmare": { "$ref": "#/$defs/LevelTokenSide" }
+      }
+    },
+    "DifficultyTokenDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["difficulty", "set_id", "rules_text", "uses_level_token_side"],
+      "properties": {
+        "difficulty": { "type": "string", "enum": ["expert", "nightmare"] },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "rules_text": { "$ref": "#/$defs/NonEmptyString" },
+        "uses_level_token_side": { "type": "string", "enum": ["normal", "nightmare"] }
+      }
+    },
+    "BossTrigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trigger_id", "set_id", "timing", "source_id", "text", "keywords", "resolved"],
+      "properties": {
+        "trigger_id": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "timing": { "type": "string", "enum": ["instant", "activate", "exhaust", "persistent"] },
+        "source_id": { "$ref": "#/$defs/NonEmptyString" },
+        "text": { "$ref": "#/$defs/NonEmptyString" },
+        "keywords": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/NonEmptyString" }
+        },
+        "resolved": { "type": "boolean" }
+      }
+    },
+    "BossState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "boss_id",
+        "set_id",
+        "name",
+        "challenge_rating",
+        "health",
+        "max_health",
+        "level",
+        "max_level",
+        "difficulty",
+        "has_boss_track",
+        "active_phase",
+        "deck",
+        "discard_pile",
+        "destroyed_pile",
+        "side_deck_id",
+        "side_deck",
+        "side_discard_pile",
+        "minions_in_play",
+        "level_tokens",
+        "active_level_token",
+        "exhaust_trigger",
+        "pending_triggers",
+        "minion_loss_threshold",
+        "rules",
+        "difficulty_tokens"
+      ],
+      "properties": {
+        "boss_id": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "name": { "$ref": "#/$defs/NonEmptyString" },
+        "challenge_rating": { "type": "integer", "minimum": 1 },
+        "health": { "type": "integer", "minimum": 0 },
+        "max_health": { "type": ["integer", "null"], "minimum": 1 },
+        "level": { "type": "integer", "minimum": 1 },
+        "max_level": { "type": "integer", "minimum": 1 },
+        "difficulty": { "type": "string", "enum": ["normal", "expert", "nightmare"] },
+        "has_boss_track": { "type": "boolean" },
+        "active_phase": { "type": "string", "enum": ["inactive", "main", "draw"] },
+        "deck": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
+        "discard_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
+        "destroyed_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
+        "side_deck_id": { "$ref": "#/$defs/NullableNonEmptyString" },
+        "side_deck": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
+        "side_discard_pile": { "type": "array", "items": { "$ref": "#/$defs/BossCardInstance" } },
+        "minions_in_play": { "type": "array", "description": "Ordered oldest to newest.", "items": { "$ref": "#/$defs/MinionInstance" } },
+        "level_tokens": { "type": "array", "items": { "$ref": "#/$defs/LevelTokenDef" } },
+        "active_level_token": {
+          "oneOf": [
+            { "$ref": "#/$defs/LevelTokenSide" },
+            { "type": "null" }
+          ]
+        },
+        "exhaust_trigger": { "$ref": "#/$defs/BossTrigger" },
+        "pending_triggers": { "type": "array", "items": { "$ref": "#/$defs/BossTrigger" } },
+        "minion_loss_threshold": { "type": ["integer", "null"], "minimum": 1 },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/NonEmptyString" } },
+        "difficulty_tokens": { "type": "array", "items": { "$ref": "#/$defs/DifficultyTokenDef" } }
+      }
+    },
+    "SupplyDeckState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deck_id", "label", "overcharge_enabled", "cards"],
+      "properties": {
+        "deck_id": { "$ref": "#/$defs/SupplyDeckId" },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "overcharge_enabled": { "type": "boolean" },
+        "cards": { "type": "array", "description": "Ordered: index 0 = top visible card, index -1 = bottom.", "items": { "$ref": "#/$defs/CardInstance" } }
+      }
+    },
+    "MarketRowState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["supply_decks", "destroyed_supply_cards"],
+      "properties": {
+        "supply_decks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/SupplyDeckState" }
+        },
+        "destroyed_supply_cards": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CardInstance" }
+        }
+      }
+    },
+    "TurnOrderCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instance_id", "card_number", "set_id", "subtype", "label", "is_boss"],
+      "properties": {
+        "instance_id": { "$ref": "#/$defs/NonEmptyString" },
+        "card_number": { "$ref": "#/$defs/NonEmptyString" },
+        "set_id": { "$ref": "#/$defs/NonEmptyString" },
+        "subtype": { "type": "string", "enum": ["1", "2", "3", "wild", "1/2", "3/4", "boss"] },
+        "label": { "$ref": "#/$defs/NonEmptyString" },
+        "is_boss": { "type": "boolean" }
+      }
+    },
+    "TurnOrderPoolState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deck", "discard_pile", "active_card"],
+      "properties": {
+        "deck": { "type": "array", "description": "Ordered: index 0 = next card drawn.", "items": { "$ref": "#/$defs/TurnOrderCard" } },
+        "discard_pile": { "type": "array", "description": "Ordered: index 0 = bottom, index -1 = top.", "items": { "$ref": "#/$defs/TurnOrderCard" } },
+        "active_card": {
+          "oneOf": [
+            { "$ref": "#/$defs/TurnOrderCard" },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}
