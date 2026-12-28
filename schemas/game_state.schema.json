@@ -513,6 +513,7 @@
     },
     "ScalarMap": {
       "type": "object",
+      "propertyNames": { "$ref": "#/$defs/NonEmptyString" },
       "additionalProperties": {
         "type": ["string", "integer", "boolean", "null"]
       }

@@ -1684,6 +1684,7 @@ def _check_scalar_value(value: Any, path: str) -> ScalarValue:
 def _check_scalar_pairs(value: Any, path: str) -> None:
     _require_tuple_type(value, path)
     seen: set[str] = set()
+    keys: list[str] = []
     for idx, pair in enumerate(value):
         _require(
             isinstance(pair, tuple) and len(pair) == 2,
@@ -1694,7 +1695,9 @@ def _check_scalar_pairs(value: Any, path: str) -> None:
         _check_non_empty_str(key, f"{path}[{idx}][0]")
         _require(key not in seen, f"{path}[{idx}]", f"duplicate key {key!r}")
         seen.add(key)
+        keys.append(key)
         _check_scalar_value(val, f"{path}[{idx}][1]")
+    _require(keys == sorted(keys), path, "keys must be sorted in ascending lexicographical order")
 
 
 def _parse_scalar_map(value: Any, path: str) -> ScalarPairs:

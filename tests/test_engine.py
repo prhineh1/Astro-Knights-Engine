@@ -16,6 +16,8 @@ from astro_knights_engine import (
     BossPhase,
     CardInstance,
     CardType,
+    Difficulty,
+    GameMode,
     GameOutcome,
     GameState,
     IllegalActionError,
@@ -856,9 +858,264 @@ class TestCardEdgeCasesAndSchemaConformance(unittest.TestCase):
         self.assertEqual(s.players[0].power, 1)
         self.assertEqual(s.homeworld.power, 1)
 
+    def test_tactical_blitz_conserves_boss_card_mid_resolution_and_level_2(self) -> None:
+        base = _with_turn_order_top_boss(build_initial_mvp_state(rng_seed=18, shuffle_decks=False))
+        base = apply_action(base, "draw_turn_order")
+        tb = _make_boss_card_from_catalog(base, "tactical_blitz", "test:tb")
+        d1 = _make_boss_card_from_catalog(base, "combat_droid_004", "test:tb_d1")
+        d2 = _make_boss_card_from_catalog(base, "combat_droid_004", "test:tb_d2")
+        m1 = _make_minion(base, "combat_droid_004", "test:tb_m1")
+        m2 = _make_minion(base, "combat_droid_004", "test:tb_m2")
+
+        # Level 1: tactical_blitz lands in discard_pile immediately while paused on discard_droid_in_play
+        s1 = replace(
+            base,
+            phase=TurnPhase.BOSS_DRAW,
+            boss=replace(
+                base.boss,
+                active_phase=BossPhase.DRAW,
+                level=1,
+                deck=(tb,),
+                discard_pile=(),
+                destroyed_pile=(),
+                side_deck=(d1, d2),
+                minions_in_play=(m1, m2),
+            ),
+        )
+        s1 = apply_action(s1, "resolve_boss_draw")
+        self.assertIsNotNone(s1.pending_resolution)
+        self.assertEqual([c.instance_id for c in s1.boss.discard_pile], [tb.instance_id])
+        self.assertEqual(s1.boss.destroyed_pile, ())
+
+        # Level 2: tactical_blitz lands in destroyed_pile immediately while paused
+        lvl2_tok = next(t for t in base.boss.level_tokens if t.level == 2).normal
+        s2 = replace(
+            base,
+            phase=TurnPhase.BOSS_DRAW,
+            boss=replace(
+                base.boss,
+                active_phase=BossPhase.DRAW,
+                level=2,
+                active_level_token=lvl2_tok,
+                deck=(tb,),
+                discard_pile=(),
+                destroyed_pile=(),
+                side_deck=(d1, d2),
+                minions_in_play=(m1, m2),
+            ),
+        )
+        s2 = apply_action(s2, "resolve_boss_draw")
+        self.assertIsNotNone(s2.pending_resolution)
+        self.assertEqual([c.instance_id for c in s2.boss.destroyed_pile], [tb.instance_id])
+        self.assertEqual(s2.boss.discard_pile, ())
+
+        # Terminal defeat during Tactical Blitz's summoned Droid still preserves tactical_blitz
+        ad = _make_boss_card_from_catalog(base, "assault_droid_type_c", "test:tb_ad")
+        s_defeat = replace(
+            base,
+            phase=TurnPhase.BOSS_DRAW,
+            homeworld=replace(base.homeworld, health=1),
+            boss=replace(
+                base.boss,
+                active_phase=BossPhase.DRAW,
+                level=1,
+                deck=(tb,),
+                discard_pile=(),
+                destroyed_pile=(),
+                side_deck=(ad, d2),
+                minions_in_play=(),
+            ),
+        )
+        s_defeat = apply_action(s_defeat, "resolve_boss_draw")
+        self.assertEqual(s_defeat.outcome, GameOutcome.DEFEAT_HOMEWORLD)
+        self.assertEqual([c.instance_id for c in s_defeat.boss.discard_pile], [tb.instance_id])
+
+    def test_quantum_hack_exhaustion_runs_before_defeat_minion(self) -> None:
+        state = _to_player_main(build_initial_mvp_state(rng_seed=30, shuffle_decks=False))
+        qh = _make_card_from_catalog(state, "quantum_hack", "test:qh_exh")
+        c1 = _make_card_from_catalog(state, "bio_converter", "test:qh_c1")
+        c2 = _make_card_from_catalog(state, "magnetic_holster", "test:qh_c2")
+        c3 = _make_card_from_catalog(state, "solarius_cell", "test:qh_c3")
+        m1 = _make_minion(state, "combat_droid_004", "test:qh_exh_m")
+        state = replace(
+            state,
+            players=(replace(state.players[0], health=1, hand=(qh, c1, c2, c3)),),
+            boss=replace(state.boss, minions_in_play=(m1,)),
+        )
+        state = apply_action(state, f"play_card:{qh.instance_id}")
+        state = apply_action(state, "quantum_hack:defeat_minion")
+        self.assertTrue(state.players[0].is_exhausted)
+        # Boss exhaust triggers must resolve BEFORE defeat_minion_choice.
+        self.assertEqual(state.pending_resolution.kind, "exhaust_destroy")  # type: ignore[union-attr]
+        state = apply_action(state, f"exhaust_destroy:{c1.instance_id}")
+        self.assertEqual(state.pending_resolution.kind, "exhaust_destroy")  # type: ignore[union-attr]
+        self.assertEqual(len(state.boss.minions_in_play), 1)
+        state = apply_action(state, f"exhaust_destroy:{c2.instance_id}")
+        # Only one minion in play -> defeat_minion_choice auto-defeats it now.
+        self.assertEqual(state.boss.minions_in_play, ())
+        self.assertIsNone(state.pending_resolution)
+
+    def test_zero_damage_does_not_prompt_for_target(self) -> None:
+        state = _to_player_main(build_initial_mvp_state(rng_seed=31, shuffle_decks=False))
+        vr = _make_card_from_catalog(state, "velocity_revolver", "test:vr_zero")
+        m1 = _make_minion(state, "combat_droid_004", "test:vr_m")
+        state = replace(
+            state,
+            phase=TurnPhase.PLAYER_ATTACK,
+            players=(
+                replace(
+                    state.players[0],
+                    hand=(),
+                    deck=(),
+                    discard_pile=(),
+                    equipped_weapons=(vr,),
+                ),
+            ),
+            boss=replace(state.boss, minions_in_play=(m1,)),
+        )
+        state = apply_action(state, f"attack_weapon:{vr.instance_id}")
+        self.assertIsNone(state.pending_resolution)
+        self.assertEqual(state.boss.health, 50)
+        self.assertEqual(state.boss.minions_in_play[0].current_health, m1.current_health)
+
+    def test_stellar_wake_skips_discard_prompt_at_max_power(self) -> None:
+        state = _to_player_main(build_initial_mvp_state(rng_seed=32, shuffle_decks=False))
+        sw = _make_card_from_catalog(state, "stellar_wake", "test:sw")
+        filler = _make_card_from_catalog(state, "power_core", "test:sw_filler")
+        p = state.players[0]
+        state = replace(state, players=(replace(p, power=p.max_power, hand=(sw, filler)),))
+        state = apply_action(state, f"play_card:{sw.instance_id}")
+        self.assertIsNone(state.pending_resolution)
+        self.assertEqual(state.players[0].energy, 2)
+        self.assertEqual([c.instance_id for c in state.players[0].hand], [filler.instance_id])
+
+    def test_magnetic_holster_auto_equips_single_and_prompts_multiple(self) -> None:
+        base = _to_player_main(build_initial_mvp_state(rng_seed=33, shuffle_decks=False))
+        mh1 = _make_card_from_catalog(base, "magnetic_holster", "test:mh_single")
+        ba = _make_card_from_catalog(base, "ballistic_array", "test:mh_ba")
+        # Single weapon in hand -> auto-equips without prompting and fires EQUIP trigger
+        s1 = replace(base, players=(replace(base.players[0], slots=1, hand=(mh1, ba)),))
+        s1 = apply_action(s1, f"play_card:{mh1.instance_id}")
+        self.assertIsNone(s1.pending_resolution)
+        self.assertEqual(s1.players[0].slots, 2)
+        self.assertEqual([c.instance_id for c in s1.players[0].equipped_weapons], [ba.instance_id])
+        self.assertEqual(s1.boss.health, 49)
+
+        # Multiple weapons in hand -> prompts holster_equip:* and equips chosen weapon
+        mh2 = _make_card_from_catalog(base, "magnetic_holster", "test:mh_multi")
+        hw = _make_card_from_catalog(base, "howler", "test:mh_hw")
+        s2 = replace(base, players=(replace(base.players[0], slots=1, hand=(mh2, ba, hw)),))
+        s2 = apply_action(s2, f"play_card:{mh2.instance_id}")
+        self.assertIsNotNone(s2.pending_resolution)
+        self.assertEqual(
+            _action_ids(s2),
+            [f"holster_equip:{ba.instance_id}", f"holster_equip:{hw.instance_id}"],
+        )
+        s2 = apply_action(s2, f"holster_equip:{hw.instance_id}")
+        self.assertEqual([c.instance_id for c in s2.players[0].equipped_weapons], [hw.instance_id])
+        self.assertEqual(s2.homeworld.power, 1)
+
+    def test_double_mag_field_expires_on_single_next_weapon_gain(self) -> None:
+        state = _to_player_main(build_initial_mvp_state(rng_seed=34, shuffle_decks=False), energy=20)
+        mf1 = _make_card_from_catalog(state, "mag_field", "test:mf1")
+        mf2 = _make_card_from_catalog(state, "mag_field", "test:mf2")
+        state = replace(state, players=(replace(state.players[0], hand=(mf1, mf2)),))
+        state = apply_action(state, f"play_card:{mf1.instance_id}")
+        state = apply_action(state, f"play_card:{mf2.instance_id}")
+
+        # First weapon gained triggers Mag Field and consumes BOTH triggers.
+        state = apply_action(state, "buy_supply:weapon_le4")
+        first_id = state.pending_resolution.options[0].data_dict()["instance_id"]  # type: ignore[union-attr]
+        state = apply_action(state, f"mag_field:top:{first_id}")
+        self.assertEqual(state.players[0].deck[0].instance_id, first_id)
+        self.assertFalse(any(e.effect_id == "mag_field_weapon_top" for e in state.players[0].active_effects))
+
+        # Second weapon gained goes straight to discard with no prompt.
+        state = apply_action(state, "buy_supply:weapon_le4")
+        self.assertIsNone(state.pending_resolution)
+        self.assertNotEqual(state.players[0].deck[0].instance_id, state.players[0].discard_pile[-1].instance_id)
+        self.assertEqual(state.players[0].discard_pile[-1].card_type, CardType.WEAPON)
+
+    def test_start_weapon_attack_preserves_equipped_weapons_order(self) -> None:
+        state = _to_player_main(build_initial_mvp_state(rng_seed=35, shuffle_decks=False))
+        b1 = _make_card_from_catalog(state, "blaster", "test:ord_b1")
+        b2 = _make_card_from_catalog(state, "blaster", "test:ord_b2")
+        m1 = _make_minion(state, "combat_droid_004", "test:ord_m")
+        state = replace(
+            state,
+            phase=TurnPhase.PLAYER_ATTACK,
+            players=(replace(state.players[0], slots=2, equipped_weapons=(b1, b2)),),
+            boss=replace(state.boss, minions_in_play=(m1,)),
+        )
+        state = apply_action(state, f"attack_weapon:{b1.instance_id}")
+        self.assertIsNotNone(state.pending_resolution)
+        self.assertEqual(
+            [c.instance_id for c in state.players[0].equipped_weapons],
+            [b1.instance_id, b2.instance_id],
+        )
+
+    def test_mvp_scope_validation_rejects_unsupported_states(self) -> None:
+        base = build_initial_mvp_state(rng_seed=36, shuffle_decks=False)
+        p2 = replace(
+            base.players[0],
+            player_id="player_2",
+            deck=(),
+            hand=(),
+            discard_pile=(),
+            play_area=(),
+            equipped_weapons=(),
+        )
+        bad_states = [
+            replace(base, phase=TurnPhase.SETUP),
+            replace(base, difficulty=Difficulty.EXPERT, boss=replace(base.boss, difficulty=Difficulty.EXPERT)),
+            replace(base, difficulty=Difficulty.NIGHTMARE, boss=replace(base.boss, difficulty=Difficulty.NIGHTMARE)),
+            replace(base, no_shuffle_player_deck=False),
+            replace(base, mode=GameMode.MULTIPLAYER, players=(base.players[0], p2)),
+        ]
+        for bad in bad_states:
+            with self.subTest(phase=bad.phase, diff=bad.difficulty, mode=bad.mode, no_shuffle=bad.no_shuffle_player_deck):
+                with self.assertRaises(NotImplementedError):
+                    get_legal_actions(bad)
+                with self.assertRaises(NotImplementedError):
+                    apply_action(bad, "draw_turn_order")
+
     def test_deterministic_random_playouts_reach_terminal_outcome(self) -> None:
+        def _assert_card_conservation(s: GameState, context: str) -> None:
+            p = s.players[0]
+            player_supply_total = (
+                len(p.deck)
+                + len(p.hand)
+                + len(p.play_area)
+                + len(p.discard_pile)
+                + len(p.equipped_weapons)
+                + len(s.destroyed_player_cards)
+                + sum(len(d.cards) for d in s.market_row.supply_decks)
+                + len(s.market_row.destroyed_supply_cards)
+            )
+            boss_main_total = (
+                len(s.boss.deck)
+                + len(s.boss.discard_pile)
+                + len(s.boss.destroyed_pile)
+                + sum(1 for m in s.boss.minions_in_play if m.card_type != BossCardType.MINION_DROID)
+            )
+            droid_total = (
+                len(s.boss.side_deck)
+                + len(s.boss.side_discard_pile)
+                + sum(1 for m in s.boss.minions_in_play if m.card_type == BossCardType.MINION_DROID)
+            )
+            turn_order_total = (
+                len(s.turn_order_pool.deck)
+                + len(s.turn_order_pool.discard_pile)
+                + (1 if s.turn_order_pool.active_card is not None else 0)
+            )
+            self.assertEqual(player_supply_total, 79, context)
+            self.assertEqual(boss_main_total, 6, context)
+            self.assertEqual(droid_total, 10, context)
+            self.assertEqual(turn_order_total, 5, context)
+
         for seed in (0, 1, 2):
             state = build_initial_mvp_state(rng_seed=seed)
+            _assert_card_conservation(state, f"seed={seed} initial")
             rng = random.Random(1000 + seed)
             steps = 0
             while state.outcome == GameOutcome.IN_PROGRESS and steps < 500:
@@ -867,6 +1124,7 @@ class TestCardEdgeCasesAndSchemaConformance(unittest.TestCase):
                 chosen = rng.choice(actions)
                 state = apply_action(state, chosen.action_id)
                 steps += 1
+                _assert_card_conservation(state, f"seed={seed} step={steps} action={chosen.action_id}")
             self.assertNotEqual(
                 state.outcome,
                 GameOutcome.IN_PROGRESS,

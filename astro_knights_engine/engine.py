@@ -28,6 +28,8 @@ from .schema import (
     CardDef,
     CardInstance,
     CardType,
+    Difficulty,
+    GameMode,
     GameOutcome,
     GameState,
     MinionInstance,
@@ -133,20 +135,30 @@ def _has_effect(state: GameState, effect_id: str) -> bool:
     return any(e.effect_id == effect_id for e in _player(state).active_effects)
 
 
-def _consume_effect_use(state: GameState, effect_id: str) -> GameState:
+def _clear_effect(state: GameState, effect_id: str) -> GameState:
     player = _player(state)
-    new_effects: list[TurnEffect] = []
-    consumed = False
-    for eff in player.active_effects:
-        if not consumed and eff.effect_id == effect_id:
-            consumed = True
-            if eff.remaining_uses is None:
-                new_effects.append(eff)
-            elif eff.remaining_uses > 1:
-                new_effects.append(replace(eff, remaining_uses=eff.remaining_uses - 1))
-        else:
-            new_effects.append(eff)
-    return _set_player(state, replace(player, active_effects=tuple(new_effects)))
+    new_effects = tuple(eff for eff in player.active_effects if eff.effect_id != effect_id)
+    if len(new_effects) == len(player.active_effects):
+        return state
+    return _set_player(state, replace(player, active_effects=new_effects))
+
+
+def _validate_mvp_state(state: GameState) -> None:
+    """Fail fast on GameState configurations outside the solo Normal MVP scope."""
+    if state.mode != GameMode.SOLO:
+        raise NotImplementedError(
+            f"Unsupported game mode {state.mode.value!r}; only solo mode is implemented."
+        )
+    if len(state.players) != 1:
+        raise ValueError(f"Solo mode requires exactly 1 player, got {len(state.players)}.")
+    if state.difficulty != Difficulty.NORMAL:
+        raise NotImplementedError(
+            f"Unsupported difficulty {state.difficulty.value!r}; only normal difficulty is implemented."
+        )
+    if not state.no_shuffle_player_deck:
+        raise NotImplementedError("Only no_shuffle_player_deck=True is implemented.")
+    if state.phase == TurnPhase.SETUP:
+        raise NotImplementedError("TurnPhase.SETUP is not supported; initialize state in TURN_ORDER_DRAW.")
 
 
 def _update_supply_deck(state: GameState, new_deck: SupplyDeckState) -> GameState:
@@ -524,14 +536,12 @@ def _gain_card_from_supply(
         queue[0:0] = buy_steps
         return state
 
-    # Check Mag Field (next Weapon gained may be placed on top of deck)
+    # Check Mag Field (next Weapon gained may be placed on top of deck).
+    # Expire all active Mag Field triggers on this single next Weapon gain.
     if card.card_type == CardType.WEAPON and _has_effect(state, "mag_field_weapon_top"):
-        state = _consume_effect_use(state, "mag_field_weapon_top")
-        # Place into discard first temporarily? No: put directly via decision before BUY resolves.
-        # Hold card in destroyed_player_cards? No! Pass via prompt option data while keeping state valid:
-        # Actually GameState cross-validates uniqueness, not presence, wait — it DOES validate card is in a zone
-        # only if we want conservation! Better: place on top of discard_pile right now, and allow moving it
-        # from top of discard_pile to top of deck! That keeps EVERY card strictly inside a valid zone!
+        state = _clear_effect(state, "mag_field_weapon_top")
+        # Place into discard_pile immediately so every card stays inside a valid zone,
+        # then let the player move it to the top of their deck before BUY resolves.
         player = _player(state)
         state = _set_player(state, replace(player, discard_pile=player.discard_pile + (card,)))
         queue[0:0] = [
@@ -583,7 +593,7 @@ def _fuel_tech_effects(state: GameState, card: CardInstance) -> list[PendingEffe
     if cid == "bio_converter":
         return [eff("optional_destroy_hand_or_discard"), eff("optional_draw_then_discard")]
     if cid == "magnetic_holster":
-        return [eff("gain_slot", amount=1), eff("optional_equip_weapon_from_hand")]
+        return [eff("gain_slot", amount=1), eff("equip_weapon_from_hand_if_able")]
     if cid == "deflector_field":
         return [eff("power_up_homeworld", amount=1), eff("heal_homeworld", amount=1)]
     if cid == "oracle_hub":
@@ -756,22 +766,6 @@ def _start_weapon_attack(
         discard_weapon=discard_weapon,
         optional_destroy=optional_destroy,
     )
-    if discard_weapon:
-        # Remove from equipped_weapons now so Scatterbeam counts *other* equipped weapons
-        # and Grav Hammer never sees itself in discard while resolving.
-        _, remaining = _remove_card_by_instance(player.equipped_weapons, weapon_instance_id)
-        player = replace(player, equipped_weapons=remaining)
-        state = _set_player(state, player)
-        # Hold the card via place_fired_weapon_in_discard? WAIT:
-        # While pending decision is active between weapon target & discard, GameState
-        # serializes cleanly and instance_id uniqueness is checked. Placing the card
-        # into discard AFTER attack damage? Actually placing it in play_area? No,
-        # play_area is drawn into discard during draw phase!
-        # Better: store the card's metadata or put it in discard_pile AFTER attack,
-        # OR even cleaner: keep it in equipped_weapons until place_fired_weapon_in_discard runs!
-        # (Scatterbeam's damage is already computed above before queueing!)
-        player = _player(state)
-        state = _set_player(state, replace(player, equipped_weapons=player.equipped_weapons + (card,)))
     queue[0:0] = steps
     return state
 
@@ -921,6 +915,8 @@ def _drain_queue(
 
         elif kind == "deal_damage_any":
             amount = int(data["amount"])  # type: ignore[arg-type]
+            if amount <= 0:
+                continue
             if not state.boss.minions_in_play:
                 state = _damage_boss(state, amount)
             else:
@@ -944,6 +940,8 @@ def _drain_queue(
 
         elif kind == "deal_damage_any_peacekeeper":
             amount = int(data["amount"])  # type: ignore[arg-type]
+            if amount <= 0:
+                continue
             if not state.boss.minions_in_play:
                 state = _damage_boss(state, amount)
             else:
@@ -967,6 +965,8 @@ def _drain_queue(
 
         elif kind == "deal_damage_minion":
             amount = int(data["amount"])  # type: ignore[arg-type]
+            if amount <= 0:
+                continue
             minions = state.boss.minions_in_play
             if not minions:
                 continue
@@ -1279,7 +1279,7 @@ def _drain_queue(
             )
 
         elif kind == "optional_discard_to_power_up":
-            if not player.hand:
+            if not player.hand or player.power >= player.max_power:
                 continue
             opts = [
                 PendingOption(
@@ -1302,9 +1302,18 @@ def _drain_queue(
                 queue=queue,
             )
 
-        elif kind == "optional_equip_weapon_from_hand":
+        elif kind == "equip_weapon_from_hand_if_able":
             weapons = [c for c in player.hand if c.card_type == CardType.WEAPON]
             if not weapons or len(player.equipped_weapons) >= player.slots:
+                continue
+            if len(weapons) == 1:
+                weapon = weapons[0]
+                _, remaining = _remove_card_by_instance(player.hand, weapon.instance_id)
+                state = _set_player(
+                    state,
+                    replace(player, hand=remaining, equipped_weapons=player.equipped_weapons + (weapon,)),
+                )
+                queue[0:0] = _weapon_equip_effects(weapon)
                 continue
             opts = [
                 PendingOption(
@@ -1782,21 +1791,15 @@ def _drain_queue(
             state = replace(state, boss=replace(boss, deck=boss.deck[1:]))
             cid = card.card_id
             if cid == "tactical_blitz":
+                boss = state.boss
+                if boss.level == 2:
+                    state = replace(state, boss=replace(boss, destroyed_pile=boss.destroyed_pile + (card,)))
+                else:
+                    state = replace(state, boss=replace(boss, discard_pile=boss.discard_pile + (card,)))
                 queue[0:0] = [
                     PendingEffect(kind="discard_droid_in_play", set_id=card.set_id, source_id=cid),
                     PendingEffect(kind="place_droid", set_id=card.set_id, source_id=cid),
                     PendingEffect(kind="place_droid", set_id=card.set_id, source_id=cid),
-                    PendingEffect(
-                        kind="dispose_tactical_blitz",
-                        set_id=card.set_id,
-                        source_id=cid,
-                        data=_pairs(
-                            instance_id=card.instance_id,
-                            card_id=card.card_id,
-                            card_number=card.card_number,
-                            card_type=card.card_type.value,
-                        ),
-                    ),
                 ]
             elif cid == "factory_override":
                 state = replace(state, boss=replace(state.boss, discard_pile=state.boss.discard_pile + (card,)))
@@ -1867,23 +1870,6 @@ def _drain_queue(
                     )
             else:
                 raise ValueError(f"Unhandled Boss card_id: {cid!r}")
-
-        elif kind == "dispose_tactical_blitz":
-            # Reconstruct the BossCardInstance; destroy it if Architect is level 2!
-            bcdef = _boss_card_def_map(state)[str(data["card_id"])]
-            card_inst = BossCardInstance(
-                instance_id=str(data["instance_id"]),
-                card_id=bcdef.id,
-                card_number=str(data["card_number"]),
-                set_id=eff.set_id,
-                card_type=bcdef.card_type,
-                keywords=bcdef.keywords,
-            )
-            boss = state.boss
-            if boss.level == 2:
-                state = replace(state, boss=replace(boss, destroyed_pile=boss.destroyed_pile + (card_inst,)))
-            else:
-                state = replace(state, boss=replace(boss, discard_pile=boss.discard_pile + (card_inst,)))
 
         elif kind == "activate_next_minion":
             # Activate oldest eligible minion that entered BEFORE this turn and hasn't activated yet.
@@ -2040,11 +2026,9 @@ def _apply_pending_option(state: GameState, option: PendingOption) -> GameState:
             queue=queue,
         )
     elif okind == "quantum_hack_defeat":
+        # Push defeat_minion_choice first so any exhaust trigger prepended by _damage_player runs before it.
+        queue.insert(0, PendingEffect(kind="defeat_minion_choice", set_id=res.set_id, source_id=res.source_id))
         state = _damage_player(state, 1, queue)
-        if state.outcome == GameOutcome.IN_PROGRESS:
-            # Put defeat_minion_choice AFTER any exhaust trigger queued by damage_player
-            # Actually Quantum Hack: "Suffer 1 damage to defeat a Minion" — resolve defeat after damage.
-            queue.insert(0, PendingEffect(kind="defeat_minion_choice", set_id=res.set_id, source_id=res.source_id))
     elif okind == "defeat_minion":
         state = _defeat_minion_now(state, str(data["instance_id"]))
     elif okind == "heliosphere_gain_weapon":
@@ -2112,6 +2096,7 @@ def _apply_pending_option(state: GameState, option: PendingOption) -> GameState:
 
 def get_legal_actions(state: GameState) -> list[Action]:
     """Return every legal action available from ``state`` in deterministic order."""
+    _validate_mvp_state(state)
     if state.outcome != GameOutcome.IN_PROGRESS or state.phase == TurnPhase.GAME_OVER:
         return []
 
