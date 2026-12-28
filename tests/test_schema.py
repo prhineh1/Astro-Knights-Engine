@@ -29,6 +29,9 @@ from astro_knights_engine import (
     KeywordDef,
     MarketRowState,
     MinionInstance,
+    PendingEffect,
+    PendingOption,
+    PendingResolution,
     PlayerState,
     SchemaValidationError,
     SupplyDeckId,
@@ -681,6 +684,77 @@ class TestStrictSchemaValidation(unittest.TestCase):
         neg_payload = copy.deepcopy(self.valid_dict)
         neg_payload["rng_step"] = -1
         self.assertTrue(list(validator.iter_errors(neg_payload)))
+
+    def test_pending_resolution_and_scalar_map_invariants(self) -> None:
+        import jsonschema
+
+        opt = PendingOption(
+            option_id="opt:1",
+            label="Option 1",
+            kind="choose",
+            data=(("a", 1), ("b", "two")),
+        )
+        eff = PendingEffect(
+            kind="deal_damage",
+            set_id="astro_knights_base",
+            source_id="blaster",
+            data=(("amount", 2), ("target", "boss")),
+        )
+        res = PendingResolution(
+            decision_id="dec:1",
+            set_id="astro_knights_base",
+            source_id="blaster",
+            prompt="Choose one.",
+            kind="choose",
+            return_phase=TurnPhase.PLAYER_ATTACK,
+            options=(opt,),
+            continuation=(eff,),
+        )
+        self.assertEqual(PendingOption.from_json(opt.to_json()), opt)
+        self.assertEqual(PendingEffect.from_json(eff.to_json()), eff)
+        self.assertEqual(PendingResolution.from_json(res.to_json()), res)
+
+        # Unsorted, duplicate, and empty/whitespace ScalarPairs keys rejected in Python
+        with self.assertRaisesRegex(SchemaValidationError, "sorted"):
+            PendingOption(option_id="x", label="X", kind="k", data=(("z", 1), ("a", 2)))
+        with self.assertRaisesRegex(SchemaValidationError, "sorted"):
+            PendingEffect(kind="k", set_id="s", source_id="src", data=(("z", 1), ("a", 2)))
+        with self.assertRaisesRegex(SchemaValidationError, "duplicate key"):
+            PendingOption(option_id="x", label="X", kind="k", data=(("a", 1), ("a", 2)))
+        with self.assertRaisesRegex(SchemaValidationError, "non-empty"):
+            PendingOption(option_id="x", label="X", kind="k", data=(("   ", 1),))
+
+        # Empty options and duplicate option IDs rejected
+        with self.assertRaisesRegex(SchemaValidationError, "at least one option"):
+            PendingResolution(
+                decision_id="d",
+                set_id="s",
+                source_id="src",
+                prompt="P",
+                kind="k",
+                return_phase=TurnPhase.PLAYER_MAIN,
+                options=(),
+            )
+        with self.assertRaisesRegex(SchemaValidationError, "duplicate option_id"):
+            PendingResolution(
+                decision_id="d",
+                set_id="s",
+                source_id="src",
+                prompt="P",
+                kind="k",
+                return_phase=TurnPhase.PLAYER_MAIN,
+                options=(opt, opt),
+            )
+
+        # JSON Schema rejects empty / whitespace-only keys in ScalarMap
+        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        validator = jsonschema.Draft202012Validator(schema)
+        for bad_key in ("", "   "):
+            with self.subTest(bad_key=bad_key):
+                payload = copy.deepcopy(self.valid_dict)
+                payload["pending_resolution"] = res.to_dict()
+                payload["pending_resolution"]["options"][0]["data"][bad_key] = 1
+                self.assertTrue(list(validator.iter_errors(payload)))
 
     def test_expand_card_numbers_rejects_range_length_mismatch(self) -> None:
         with self.assertRaisesRegex(ValueError, "expected copies=3"):

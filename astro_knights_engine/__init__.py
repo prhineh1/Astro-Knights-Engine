@@ -1,5 +1,6 @@
 """Astro Knights deterministic rules engine."""
 
+from .engine import Action, IllegalActionError, apply_action, get_legal_actions
 from .manifest import DEFAULT_MANIFEST_PATH, build_initial_mvp_state, load_manifest
 from .schema import (
     SCHEMA_VERSION,
@@ -26,6 +27,9 @@ from .schema import (
     LevelTokenSide,
     MarketRowState,
     MinionInstance,
+    PendingEffect,
+    PendingOption,
+    PendingResolution,
     PlayerState,
     SchemaValidationError,
     SupplyDeckId,
@@ -42,6 +46,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "AbilityDef",
     "AbilityTiming",
+    "Action",
     "BossCardDef",
     "BossCardInstance",
     "BossCardType",
@@ -58,11 +63,15 @@ __all__ = [
     "GameOutcome",
     "GameState",
     "HomeworldState",
+    "IllegalActionError",
     "KeywordDef",
     "LevelTokenDef",
     "LevelTokenSide",
     "MarketRowState",
     "MinionInstance",
+    "PendingEffect",
+    "PendingOption",
+    "PendingResolution",
     "PlayerState",
     "SchemaValidationError",
     "SupplyDeckId",
@@ -72,6 +81,8 @@ __all__ = [
     "TurnOrderPoolState",
     "TurnOrderSubtype",
     "TurnPhase",
+    "apply_action",
     "build_initial_mvp_state",
+    "get_legal_actions",
     "load_manifest",
 ]

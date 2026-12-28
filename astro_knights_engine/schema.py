@@ -1665,6 +1665,209 @@ class TurnOrderPoolState(SerializableSchema):
 
 
 # ---------------------------------------------------------------------------
+# Pending Resolutions (Multi-step choices & effect continuations)
+# ---------------------------------------------------------------------------
+
+
+ScalarValue = str | int | bool | None
+ScalarPairs = tuple[tuple[str, ScalarValue], ...]
+
+
+def _check_scalar_value(value: Any, path: str) -> ScalarValue:
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return value
+    raise SchemaValidationError(f"{path}: expected str, int, bool, or null, got {type(value).__name__}")
+
+
+def _check_scalar_pairs(value: Any, path: str) -> None:
+    _require_tuple_type(value, path)
+    seen: set[str] = set()
+    keys: list[str] = []
+    for idx, pair in enumerate(value):
+        _require(
+            isinstance(pair, tuple) and len(pair) == 2,
+            f"{path}[{idx}]",
+            "expected (key, value) pair tuple",
+        )
+        key, val = pair
+        _check_non_empty_str(key, f"{path}[{idx}][0]")
+        _require(key not in seen, f"{path}[{idx}]", f"duplicate key {key!r}")
+        seen.add(key)
+        keys.append(key)
+        _check_scalar_value(val, f"{path}[{idx}][1]")
+    _require(keys == sorted(keys), path, "keys must be sorted in ascending lexicographical order")
+
+
+def _parse_scalar_map(value: Any, path: str) -> ScalarPairs:
+    _require(isinstance(value, Mapping), path, f"expected object, got {type(value).__name__}")
+    items: list[tuple[str, ScalarValue]] = []
+    for k in sorted(value.keys()):
+        _check_non_empty_str(k, f"{path}.{k}")
+        items.append((k, _check_scalar_value(value[k], f"{path}.{k}")))
+    return tuple(items)
+
+
+def _scalar_pairs_to_dict(pairs: ScalarPairs) -> dict[str, ScalarValue]:
+    return {k: v for k, v in pairs}
+
+
+@dataclass(frozen=True, slots=True)
+class PendingOption(SerializableSchema):
+    """A single legal option presented inside a PendingResolution."""
+
+    option_id: str
+    label: str
+    kind: str
+    data: ScalarPairs = ()
+
+    def __post_init__(self) -> None:
+        _check_non_empty_str(self.option_id, "PendingOption.option_id")
+        _check_non_empty_str(self.label, "PendingOption.label")
+        _check_non_empty_str(self.kind, "PendingOption.kind")
+        _check_scalar_pairs(self.data, "PendingOption.data")
+
+    def data_dict(self) -> dict[str, ScalarValue]:
+        return _scalar_pairs_to_dict(self.data)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "option_id": self.option_id,
+            "label": self.label,
+            "kind": self.kind,
+            "data": _scalar_pairs_to_dict(self.data),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any], *, _path: str | None = None) -> PendingOption:
+        path = _path or "PendingOption"
+        obj = _expect_mapping(data, path, frozenset({"option_id", "label", "kind"}), frozenset({"data"}))
+        return cls(
+            option_id=_check_non_empty_str(obj["option_id"], f"{path}.option_id"),
+            label=_check_non_empty_str(obj["label"], f"{path}.label"),
+            kind=_check_non_empty_str(obj["kind"], f"{path}.kind"),
+            data=_parse_scalar_map(obj.get("data", {}), f"{path}.data"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PendingEffect(SerializableSchema):
+    """A queued atomic effect awaiting resolution after the current decision."""
+
+    kind: str
+    set_id: str
+    source_id: str
+    data: ScalarPairs = ()
+
+    def __post_init__(self) -> None:
+        _check_non_empty_str(self.kind, "PendingEffect.kind")
+        _check_non_empty_str(self.set_id, "PendingEffect.set_id")
+        _check_non_empty_str(self.source_id, "PendingEffect.source_id")
+        _check_scalar_pairs(self.data, "PendingEffect.data")
+
+    def data_dict(self) -> dict[str, ScalarValue]:
+        return _scalar_pairs_to_dict(self.data)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "set_id": self.set_id,
+            "source_id": self.source_id,
+            "data": _scalar_pairs_to_dict(self.data),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any], *, _path: str | None = None) -> PendingEffect:
+        path = _path or "PendingEffect"
+        obj = _expect_mapping(data, path, frozenset({"kind", "set_id", "source_id"}), frozenset({"data"}))
+        return cls(
+            kind=_check_non_empty_str(obj["kind"], f"{path}.kind"),
+            set_id=_check_non_empty_str(obj["set_id"], f"{path}.set_id"),
+            source_id=_check_non_empty_str(obj["source_id"], f"{path}.source_id"),
+            data=_parse_scalar_map(obj.get("data", {}), f"{path}.data"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PendingResolution(SerializableSchema):
+    """Active player/rules choice prompt and queued continuation effects."""
+
+    decision_id: str
+    set_id: str
+    source_id: str
+    prompt: str
+    kind: str
+    return_phase: TurnPhase
+    options: tuple[PendingOption, ...]
+    continuation: tuple[PendingEffect, ...] = ()
+
+    def __post_init__(self) -> None:
+        _check_non_empty_str(self.decision_id, "PendingResolution.decision_id")
+        _check_non_empty_str(self.set_id, "PendingResolution.set_id")
+        _check_non_empty_str(self.source_id, "PendingResolution.source_id")
+        _check_non_empty_str(self.prompt, "PendingResolution.prompt")
+        _check_non_empty_str(self.kind, "PendingResolution.kind")
+        _require(isinstance(self.return_phase, TurnPhase), "PendingResolution.return_phase", "expected TurnPhase")
+        _require_tuple_type(self.options, "PendingResolution.options")
+        _require(bool(self.options), "PendingResolution.options", "must contain at least one option")
+        seen_ids: set[str] = set()
+        for idx, opt in enumerate(self.options):
+            _require(isinstance(opt, PendingOption), f"PendingResolution.options[{idx}]", "expected PendingOption")
+            _require(
+                opt.option_id not in seen_ids,
+                f"PendingResolution.options[{idx}]",
+                f"duplicate option_id {opt.option_id!r}",
+            )
+            seen_ids.add(opt.option_id)
+        _require_tuple_type(self.continuation, "PendingResolution.continuation")
+        for idx, eff in enumerate(self.continuation):
+            _require(
+                isinstance(eff, PendingEffect),
+                f"PendingResolution.continuation[{idx}]",
+                "expected PendingEffect",
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "decision_id": self.decision_id,
+            "set_id": self.set_id,
+            "source_id": self.source_id,
+            "prompt": self.prompt,
+            "kind": self.kind,
+            "return_phase": self.return_phase.value,
+            "options": [o.to_dict() for o in self.options],
+            "continuation": [e.to_dict() for e in self.continuation],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any], *, _path: str | None = None) -> PendingResolution:
+        path = _path or "PendingResolution"
+        obj = _expect_mapping(
+            data,
+            path,
+            frozenset({"decision_id", "set_id", "source_id", "prompt", "kind", "return_phase", "options"}),
+            frozenset({"continuation"}),
+        )
+        return cls(
+            decision_id=_check_non_empty_str(obj["decision_id"], f"{path}.decision_id"),
+            set_id=_check_non_empty_str(obj["set_id"], f"{path}.set_id"),
+            source_id=_check_non_empty_str(obj["source_id"], f"{path}.source_id"),
+            prompt=_check_non_empty_str(obj["prompt"], f"{path}.prompt"),
+            kind=_check_non_empty_str(obj["kind"], f"{path}.kind"),
+            return_phase=_check_enum(obj["return_phase"], TurnPhase, f"{path}.return_phase"),
+            options=_check_list(
+                obj["options"], f"{path}.options", lambda item, p: PendingOption.from_dict(item, _path=p)
+            ),
+            continuation=_check_list(
+                obj.get("continuation", []),
+                f"{path}.continuation",
+                lambda item, p: PendingEffect.from_dict(item, _path=p),
+            ),
+        )
+
+
+# ---------------------------------------------------------------------------
 # Complete Game State
 # ---------------------------------------------------------------------------
 
@@ -1694,6 +1897,7 @@ class GameState(SerializableSchema):
     turn_order_pool: TurnOrderPoolState
     destroyed_player_cards: tuple[CardInstance, ...] = ()
     rng_step: int = 0
+    pending_resolution: PendingResolution | None = None
 
     def __post_init__(self) -> None:
         _check_non_empty_str(self.schema_version, "GameState.schema_version")
@@ -1984,6 +2188,21 @@ class GameState(SerializableSchema):
                 f"duplicate turn-order card instance_id {self.turn_order_pool.active_card.instance_id!r}",
             )
 
+        if self.pending_resolution is not None:
+            _require(
+                isinstance(self.pending_resolution, PendingResolution),
+                "GameState.pending_resolution",
+                "expected PendingResolution or None",
+            )
+            _require(
+                self.outcome == GameOutcome.IN_PROGRESS,
+                "GameState.pending_resolution",
+                "must be None when game is over",
+            )
+            _check_allowed_set_id(self.pending_resolution.set_id, "GameState.pending_resolution")
+            for eff_idx, eff in enumerate(self.pending_resolution.continuation):
+                _check_allowed_set_id(eff.set_id, f"GameState.pending_resolution.continuation[{eff_idx}]")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
@@ -2007,6 +2226,9 @@ class GameState(SerializableSchema):
             "market_row": self.market_row.to_dict(),
             "turn_order_pool": self.turn_order_pool.to_dict(),
             "destroyed_player_cards": [c.to_dict() for c in self.destroyed_player_cards],
+            "pending_resolution": (
+                self.pending_resolution.to_dict() if self.pending_resolution is not None else None
+            ),
         }
 
     @classmethod
@@ -2038,7 +2260,7 @@ class GameState(SerializableSchema):
                     "turn_order_pool",
                 }
             ),
-            frozenset({"destroyed_player_cards", "rng_step"}),
+            frozenset({"destroyed_player_cards", "rng_step", "pending_resolution"}),
         )
         return cls(
             schema_version=_check_non_empty_str(obj["schema_version"], f"{path}.schema_version"),
@@ -2071,5 +2293,10 @@ class GameState(SerializableSchema):
                 obj.get("destroyed_player_cards", []),
                 f"{path}.destroyed_player_cards",
                 lambda item, p: CardInstance.from_dict(item, _path=p),
+            ),
+            pending_resolution=(
+                PendingResolution.from_dict(obj["pending_resolution"], _path=f"{path}.pending_resolution")
+                if obj.get("pending_resolution") is not None
+                else None
             ),
         )
