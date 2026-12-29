@@ -11,6 +11,7 @@ from pathlib import Path
 import jsonschema
 
 from astro_knights_engine import (
+    DEFAULT_SCHEMA_PATH,
     BossCardInstance,
     BossCardType,
     BossPhase,
@@ -30,7 +31,7 @@ from astro_knights_engine import (
     get_legal_actions,
 )
 
-SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "game_state.schema.json"
+SCHEMA_PATH = DEFAULT_SCHEMA_PATH
 
 
 def _action_ids(state: GameState) -> list[str]:

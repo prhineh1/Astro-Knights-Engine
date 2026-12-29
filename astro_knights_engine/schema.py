@@ -22,9 +22,21 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Callable, Mapping, TypeVar
 
+from .resources import read_resource_text, resolve_resource_path
+
 SCHEMA_VERSION = "1.0.0"
+DEFAULT_SCHEMA_PATH = resolve_resource_path("schemas", "game_state.schema.json")
+
+
+def load_game_state_schema(schema_path: Path | str = DEFAULT_SCHEMA_PATH) -> dict[str, Any]:
+    """Load the Draft 2020-12 JSON Schema for serialized GameState payloads."""
+    path = Path(schema_path)
+    if path == DEFAULT_SCHEMA_PATH and not path.is_file():
+        return json.loads(read_resource_text("schemas", "game_state.schema.json"))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 T = TypeVar("T")
 E = TypeVar("E", bound=Enum)

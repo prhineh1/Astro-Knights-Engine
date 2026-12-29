@@ -7,6 +7,7 @@ import random
 from pathlib import Path
 from typing import Any
 
+from .resources import read_resource_text, resolve_resource_path
 from .schema import (
     SCHEMA_VERSION,
     AbilityDef,
@@ -40,12 +41,14 @@ from .schema import (
     TurnPhase,
 )
 
-DEFAULT_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "data" / "mvp_manifest.json"
+DEFAULT_MANIFEST_PATH = resolve_resource_path("data", "mvp_manifest.json")
 
 
 def load_manifest(manifest_path: Path | str = DEFAULT_MANIFEST_PATH) -> dict[str, Any]:
     """Load the raw MVP manifest JSON file."""
     path = Path(manifest_path)
+    if path == DEFAULT_MANIFEST_PATH and not path.is_file():
+        return json.loads(read_resource_text("data", "mvp_manifest.json"))
     return json.loads(path.read_text(encoding="utf-8"))
 
 
