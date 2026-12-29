@@ -15,6 +15,13 @@ Deterministic rules engine for *Astro Knights* (base set).
 - [schemas/game_state.schema.json](schemas/game_state.schema.json) — Formal JSON Schema (Draft 2020-12) matching `GameState.to_dict()`.
 - [tests/test_schema.py](tests/test_schema.py) — Unit tests covering manifest bootstrap, JSON round-trips, ordered discard preservation, Draft 2020-12 schema conformance, and strict rejection of invalid payloads.
 
+## Phase 1.4 Deliverables
+
+- [astro_knights_engine/agents.py](astro_knights_engine/agents.py) — Baseline `RandomAgent` (seeded uniform sampling from `get_legal_actions(state)`) and `HeuristicAgent` (rule-based bot that plays Fuel early, equips weapons, fires equipped weapons, activates full-power abilities, and handles pending resolutions).
+- [astro_knights_engine/simulation.py](astro_knights_engine/simulation.py) — Simulation runner (`run_game`, `run_batch`, `summarize_results`) with per-step card conservation, unique instance ID, immutability, and terminal round-trip invariant checks plus exception/stall reporting.
+- [scripts/run_simulations.py](scripts/run_simulations.py) — CLI batch runner supporting `--agent`, `--games`, `--start-seed`, `--max-steps`, `--workers`, `--verify-round-trip`, and `--output-json`.
+- [tests/test_agents_and_simulation.py](tests/test_agents_and_simulation.py) — Unit tests for agent determinism, heuristic decision rules, failure/stall reporting, and multi-game batch runs.
+
 ## Setup (Virtual Environment)
 
 The runtime engine has zero third-party dependencies. Use a local `.venv` for dev/test packages (such as `jsonschema`, used to validate `schemas/game_state.schema.json` in tests):
@@ -30,4 +37,5 @@ pip install -r requirements-dev.txt
 ```bash
 .venv/bin/python scripts/validate_manifest.py
 .venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python scripts/run_simulations.py --games 1000 --agent both --workers 4
 ```
