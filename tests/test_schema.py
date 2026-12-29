@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from astro_knights_engine import (
+    DEFAULT_MANIFEST_PATH,
+    DEFAULT_SCHEMA_PATH,
     AbilityDef,
     AbilityTiming,
     BossCardDef,
@@ -42,11 +47,12 @@ from astro_knights_engine import (
     TurnOrderSubtype,
     TurnPhase,
     build_initial_mvp_state,
+    load_game_state_schema,
+    load_manifest,
 )
 
+from astro_knights_engine import resources as package_resources
 from astro_knights_engine.manifest import _expand_card_numbers
-
-SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "game_state.schema.json"
 
 
 class TestManifestBootstrap(unittest.TestCase):
@@ -383,7 +389,7 @@ class TestRoundTripSerialization(unittest.TestCase):
     def _assert_matches_json_schema(self, payload: dict) -> None:
         import jsonschema
 
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
         errors = list(validator.iter_errors(payload))
         self.assertEqual(errors, [], f"JSON Schema errors: {[e.message for e in errors]}")
@@ -662,7 +668,7 @@ class TestStrictSchemaValidation(unittest.TestCase):
     def test_json_schema_rejects_whitespace_nullable_strings(self) -> None:
         import jsonschema
 
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
 
         cases = [
@@ -747,7 +753,7 @@ class TestStrictSchemaValidation(unittest.TestCase):
             )
 
         # JSON Schema rejects empty / whitespace-only keys in ScalarMap
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
         for bad_key in ("", "   "):
             with self.subTest(bad_key=bad_key):
@@ -769,6 +775,90 @@ class TestStrictSchemaValidation(unittest.TestCase):
             _expand_card_numbers(
                 {"id": "bad_prefix", "card_number": "001", "card_numbers_range": ["OS01", "002"], "copies": 2}
             )
+
+
+class TestBundledResourcesAndWorkingDirectory(unittest.TestCase):
+    def test_resources_load_from_unrelated_working_directory(self) -> None:
+        self.assertTrue(DEFAULT_MANIFEST_PATH.is_absolute())
+        self.assertTrue(DEFAULT_MANIFEST_PATH.is_file())
+        self.assertTrue(DEFAULT_SCHEMA_PATH.is_absolute())
+        self.assertTrue(DEFAULT_SCHEMA_PATH.is_file())
+
+        orig_cwd = Path.cwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            # Place invalid decoy files in the foreign working directory to verify
+            # package resource loading never depends on or gets shadowed by cwd.
+            tmp_path = Path(tmp)
+            (tmp_path / "data").mkdir()
+            (tmp_path / "schemas").mkdir()
+            (tmp_path / "data" / "mvp_manifest.json").write_text("{invalid json", encoding="utf-8")
+            (tmp_path / "schemas" / "game_state.schema.json").write_text("{invalid json", encoding="utf-8")
+
+            decoy_manifest = (tmp_path / "data" / "mvp_manifest.json").resolve()
+            decoy_schema = (tmp_path / "schemas" / "game_state.schema.json").resolve()
+
+            os.chdir(tmp_path)
+            try:
+                resolved_manifest_path = package_resources.resolve_resource_path("data", "mvp_manifest.json")
+                resolved_schema_path = package_resources.resolve_resource_path("schemas", "game_state.schema.json")
+                manifest_text = package_resources.read_resource_text("data", "mvp_manifest.json")
+                schema_text = package_resources.read_resource_text("schemas", "game_state.schema.json")
+                manifest = load_manifest()
+                schema = load_game_state_schema()
+                state = build_initial_mvp_state(rng_seed=11)
+            finally:
+                os.chdir(orig_cwd)
+
+        self.assertTrue(resolved_manifest_path.is_absolute())
+        self.assertTrue(resolved_manifest_path.is_file())
+        self.assertNotEqual(resolved_manifest_path.resolve(), decoy_manifest)
+        self.assertTrue(resolved_schema_path.is_absolute())
+        self.assertTrue(resolved_schema_path.is_file())
+        self.assertNotEqual(resolved_schema_path.resolve(), decoy_schema)
+        self.assertEqual(json.loads(manifest_text)["scope"]["hero_id"], "silas")
+        self.assertEqual(json.loads(schema_text)["title"], "Astro Knights GameState")
+        self.assertEqual(manifest["scope"]["hero_id"], "silas")
+        self.assertEqual(schema["title"], "Astro Knights GameState")
+        self.assertEqual(state.homeworld.name, "Ylong")
+
+    def test_resolve_resource_path_prefers_packaged_copy_over_repo_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg_dir = root / "astro_knights_engine"
+            pkg_data = pkg_dir / "data" / "mvp_manifest.json"
+            repo_data = root / "data" / "mvp_manifest.json"
+            pkg_data.parent.mkdir(parents=True)
+            repo_data.parent.mkdir(parents=True)
+            pkg_data.write_text('{"source": "packaged"}', encoding="utf-8")
+            repo_data.write_text('{"source": "repo"}', encoding="utf-8")
+
+            with (
+                mock.patch.object(package_resources, "_PACKAGE_DIR", pkg_dir),
+                mock.patch.object(package_resources, "_REPO_ROOT", root),
+                mock.patch.object(
+                    package_resources.importlib_resources,
+                    "files",
+                    side_effect=ModuleNotFoundError("not installed"),
+                ),
+            ):
+                self.assertEqual(
+                    package_resources.resolve_resource_path("data", "mvp_manifest.json"),
+                    pkg_data,
+                )
+
+                pkg_data.unlink()
+                self.assertEqual(
+                    package_resources.resolve_resource_path("data", "mvp_manifest.json"),
+                    repo_data,
+                )
+
+    def test_custom_paths_raise_when_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "does_not_exist.json"
+            with self.assertRaises(FileNotFoundError):
+                load_manifest(missing)
+            with self.assertRaises(FileNotFoundError):
+                load_game_state_schema(missing)
 
 
 if __name__ == "__main__":

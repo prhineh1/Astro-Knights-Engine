@@ -29,8 +29,10 @@ The runtime engine has zero third-party dependencies. Use a local `.venv` for de
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install -e ".[dev]"
 ```
+
+For a runtime-only installation (no third-party dependencies), run `pip install .`.
 
 ## Validate Manifest & Run Tests
 

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "astro-knights-engine"
+version = "0.1.0"
+description = "Deterministic rules engine for Astro Knights (base set)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "jsonschema>=4.19",
+]
+
+[project.urls]
+Repository = "https://github.com/prhineh1/Astro-Knights-Engine"
+
+[tool.setuptools]
+packages = [
+    "astro_knights_engine",
+    "astro_knights_engine.data",
+    "astro_knights_engine.schemas",
+]
+
+[tool.setuptools.package-dir]
+astro_knights_engine = "astro_knights_engine"
+"astro_knights_engine.data" = "data"
+"astro_knights_engine.schemas" = "schemas"
+
+[tool.setuptools.package-data]
+"astro_knights_engine.data" = ["*.json"]
+"astro_knights_engine.schemas" = ["*.json"]

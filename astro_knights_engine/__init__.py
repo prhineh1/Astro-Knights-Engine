@@ -12,6 +12,7 @@ from .simulation import (
     summarize_results,
 )
 from .schema import (
+    DEFAULT_SCHEMA_PATH,
     SCHEMA_VERSION,
     AbilityDef,
     AbilityTiming,
@@ -48,10 +49,12 @@ from .schema import (
     TurnOrderPoolState,
     TurnOrderSubtype,
     TurnPhase,
+    load_game_state_schema,
 )
 
 __all__ = [
     "DEFAULT_MANIFEST_PATH",
+    "DEFAULT_SCHEMA_PATH",
     "SCHEMA_VERSION",
     "AbilityDef",
     "AbilityTiming",
@@ -99,6 +102,7 @@ __all__ = [
     "build_initial_mvp_state",
     "check_state_invariants",
     "get_legal_actions",
+    "load_game_state_schema",
     "load_manifest",
     "run_batch",
     "run_game",
