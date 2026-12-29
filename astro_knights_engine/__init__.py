@@ -9,6 +9,7 @@ from .simulation import (
     check_state_invariants,
     run_batch,
     run_game,
+    summarize_results,
 )
 from .schema import (
     SCHEMA_VERSION,
@@ -101,4 +102,5 @@ __all__ = [
     "load_manifest",
     "run_batch",
     "run_game",
+    "summarize_results",
 ]

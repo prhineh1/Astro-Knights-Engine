@@ -93,7 +93,9 @@ class HeuristicAgent:
             return legal_actions[0].action_id
 
         if state.pending_resolution is not None:
-            return self._choose_pending(state, state.pending_resolution.options)
+            legal_ids = {a.action_id for a in legal_actions}
+            allowed_opts = tuple(o for o in state.pending_resolution.options if o.option_id in legal_ids)
+            return self._choose_pending(state, allowed_opts) if allowed_opts else legal_actions[0].action_id
 
         phase = state.phase
         if phase == TurnPhase.PLAYER_ATTACK:
@@ -127,16 +129,20 @@ class HeuristicAgent:
 
         # 1. Play Fuel cards first to maximize energy for this turn.
         plays = by_kind.get("play_card", [])
+        attack_tech_ids = {"targeting_sync", "tactical_visor"}
+        attack_techs: list[Action] = []
         if plays:
             fuels = [a for a in plays if hand[a.action_id.split(":", 1)[1]].card_type == CardType.FUEL]
             if fuels:
                 # Play higher-cost fuel first; tie-break deterministically by action_id.
                 fuels.sort(key=lambda a: (hand[a.action_id.split(":", 1)[1]].cost, a.action_id), reverse=True)
                 return fuels[0].action_id
-            # Play Tech next (may grant slots, power, draw, or free attacks).
+            # Play non-attack Tech next (may grant slots, power, draw, or equip weapons).
             techs = [a for a in plays if hand[a.action_id.split(":", 1)[1]].card_type == CardType.TECH]
-            if techs:
-                return techs[0].action_id
+            non_attack_techs = [a for a in techs if hand[a.action_id.split(":", 1)[1]].card_id not in attack_tech_ids]
+            attack_techs = [a for a in techs if hand[a.action_id.split(":", 1)[1]].card_id in attack_tech_ids]
+            if non_attack_techs:
+                return non_attack_techs[0].action_id
 
         # 2. Fire Ylong's full-power homeworld ability when charged.
         if "activate_homeworld_ability" in by_kind:
@@ -158,6 +164,17 @@ class HeuristicAgent:
                 reverse=True,
             )
             return equips[0].action_id
+
+        # 4b. Play attack Tech cards once a weapon is equipped (preferring Targeting Sync,
+        # which keeps the weapon equipped, before Tactical Visor).
+        if attack_techs and player.equipped_weapons:
+            attack_techs.sort(
+                key=lambda a: (
+                    0 if hand[a.action_id.split(":", 1)[1]].card_id == "targeting_sync" else 1,
+                    a.action_id,
+                )
+            )
+            return attack_techs[0].action_id
 
         # 5. Purchase supply cards.
         buys = by_kind.get("buy_supply", [])
@@ -183,16 +200,24 @@ class HeuristicAgent:
                     SupplyDeckId.FUEL_LE3.value,
                 ]
             # If we already have many weapons and low slots, unlock a slot before buying yet another weapon.
+            weapon_decks = {
+                SupplyDeckId.WEAPON_LE4.value,
+                SupplyDeckId.WEAPON_56.value,
+                SupplyDeckId.WEAPON_GE7.value,
+            }
             unequipped_weapons = sum(1 for c in player.hand if c.card_type == CardType.WEAPON)
-            if "gain_slot" in by_kind and (player.slots < 2 or unequipped_weapons > 0):
-                return by_kind["gain_slot"][0].action_id
-
             buy_by_deck = {a.action_id.split(":", 1)[1]: a for a in buys}
             # Avoid buying low-tier fuel too late if a stronger card or slot/power is affordable.
             for deck_id in priority:
                 if deck_id in buy_by_deck:
                     if not early_game and deck_id == SupplyDeckId.FUEL_LE3.value and counts[CardType.FUEL] >= 10:
                         continue
+                    if (
+                        deck_id in weapon_decks
+                        and "gain_slot" in by_kind
+                        and (player.slots < 2 or unequipped_weapons > 0)
+                    ):
+                        return by_kind["gain_slot"][0].action_id
                     return buy_by_deck[deck_id].action_id
 
         # 6. Unlock weapon slots up to 3 (or when holding unequipped weapons).
@@ -342,7 +367,8 @@ class HeuristicAgent:
             return options[0].option_id
 
         # If this hit can finish the Boss outright, win immediately.
-        dmg = int(options[0].data_dict().get("amount", 1))  # type: ignore[arg-type]
+        data0 = options[0].data_dict()
+        dmg = int(data0.get("amount", data0.get("remaining", 1)))  # type: ignore[arg-type]
         if boss_opt is not None and dmg >= state.boss.health:
             return boss_opt.option_id
 

@@ -98,8 +98,14 @@ def _run_one_worker(task: tuple[str, int, int, bool]) -> GameResult:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.games < 1:
+        raise SystemExit("--games must be >= 1")
+    if args.max_steps < 1:
+        raise SystemExit("--max-steps must be >= 1")
     if args.workers < 1:
         raise SystemExit("--workers must be >= 1")
+    if args.output_json is not None:
+        args.output_json.parent.mkdir(parents=True, exist_ok=True)
     agent_names = ["random", "heuristic"] if args.agent == "both" else [args.agent]
     summaries: list[SimulationSummary] = []
     any_failures = False

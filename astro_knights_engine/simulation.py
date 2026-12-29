@@ -166,22 +166,14 @@ def run_game(
                 stalled = True
                 error = f"Stalled: no legal actions in phase={state.phase.value}"
                 break
-            action_id = agent.select_action(state, legal_actions)
-            last_action_id = action_id
             prev_state = state
-            prev_turn = prev_state.turn_number
-            prev_phase = prev_state.phase
-            prev_boss_hp = prev_state.boss.health
-            prev_hand_ids = tuple(c.instance_id for c in prev_state.players[0].hand)
+            prev_hash = hash(prev_state) if verify_invariants else None
+            action_id = agent.select_action(state, list(legal_actions))
+            last_action_id = action_id
             state = apply_action(state, action_id)
             steps += 1
             if verify_invariants:
-                if (
-                    prev_state.turn_number != prev_turn
-                    or prev_state.phase != prev_phase
-                    or prev_state.boss.health != prev_boss_hp
-                    or tuple(c.instance_id for c in prev_state.players[0].hand) != prev_hand_ids
-                ):
+                if hash(prev_state) != prev_hash:
                     raise AssertionError("Illegal in-place mutation detected on previous GameState.")
                 check_state_invariants(state)
             if verify_round_trip:
