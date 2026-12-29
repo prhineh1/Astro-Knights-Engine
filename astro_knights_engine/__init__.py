@@ -1,7 +1,15 @@
 """Astro Knights deterministic rules engine."""
 
+from .agents import Agent, HeuristicAgent, RandomAgent
 from .engine import Action, IllegalActionError, apply_action, get_legal_actions
 from .manifest import DEFAULT_MANIFEST_PATH, build_initial_mvp_state, load_manifest
+from .simulation import (
+    GameResult,
+    SimulationSummary,
+    check_state_invariants,
+    run_batch,
+    run_game,
+)
 from .schema import (
     SCHEMA_VERSION,
     AbilityDef,
@@ -47,6 +55,7 @@ __all__ = [
     "AbilityDef",
     "AbilityTiming",
     "Action",
+    "Agent",
     "BossCardDef",
     "BossCardInstance",
     "BossCardType",
@@ -61,7 +70,9 @@ __all__ = [
     "DifficultyTokenDef",
     "GameMode",
     "GameOutcome",
+    "GameResult",
     "GameState",
+    "HeuristicAgent",
     "HomeworldState",
     "IllegalActionError",
     "KeywordDef",
@@ -73,7 +84,9 @@ __all__ = [
     "PendingOption",
     "PendingResolution",
     "PlayerState",
+    "RandomAgent",
     "SchemaValidationError",
+    "SimulationSummary",
     "SupplyDeckId",
     "SupplyDeckState",
     "TurnEffect",
@@ -83,6 +96,9 @@ __all__ = [
     "TurnPhase",
     "apply_action",
     "build_initial_mvp_state",
+    "check_state_invariants",
     "get_legal_actions",
     "load_manifest",
+    "run_batch",
+    "run_game",
 ]
