@@ -54,8 +54,6 @@ from astro_knights_engine import (
 from astro_knights_engine import resources as package_resources
 from astro_knights_engine.manifest import _expand_card_numbers
 
-SCHEMA_PATH = DEFAULT_SCHEMA_PATH
-
 
 class TestManifestBootstrap(unittest.TestCase):
     def test_initial_mvp_state_matches_manifest_counts(self) -> None:
@@ -391,7 +389,7 @@ class TestRoundTripSerialization(unittest.TestCase):
     def _assert_matches_json_schema(self, payload: dict) -> None:
         import jsonschema
 
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
         errors = list(validator.iter_errors(payload))
         self.assertEqual(errors, [], f"JSON Schema errors: {[e.message for e in errors]}")
@@ -670,7 +668,7 @@ class TestStrictSchemaValidation(unittest.TestCase):
     def test_json_schema_rejects_whitespace_nullable_strings(self) -> None:
         import jsonschema
 
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
 
         cases = [
@@ -755,7 +753,7 @@ class TestStrictSchemaValidation(unittest.TestCase):
             )
 
         # JSON Schema rejects empty / whitespace-only keys in ScalarMap
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
         for bad_key in ("", "   "):
             with self.subTest(bad_key=bad_key):
@@ -796,14 +794,29 @@ class TestBundledResourcesAndWorkingDirectory(unittest.TestCase):
             (tmp_path / "data" / "mvp_manifest.json").write_text("{invalid json", encoding="utf-8")
             (tmp_path / "schemas" / "game_state.schema.json").write_text("{invalid json", encoding="utf-8")
 
+            decoy_manifest = (tmp_path / "data" / "mvp_manifest.json").resolve()
+            decoy_schema = (tmp_path / "schemas" / "game_state.schema.json").resolve()
+
             os.chdir(tmp_path)
             try:
+                resolved_manifest_path = package_resources.resolve_resource_path("data", "mvp_manifest.json")
+                resolved_schema_path = package_resources.resolve_resource_path("schemas", "game_state.schema.json")
+                manifest_text = package_resources.read_resource_text("data", "mvp_manifest.json")
+                schema_text = package_resources.read_resource_text("schemas", "game_state.schema.json")
                 manifest = load_manifest()
                 schema = load_game_state_schema()
                 state = build_initial_mvp_state(rng_seed=11)
             finally:
                 os.chdir(orig_cwd)
 
+        self.assertTrue(resolved_manifest_path.is_absolute())
+        self.assertTrue(resolved_manifest_path.is_file())
+        self.assertNotEqual(resolved_manifest_path.resolve(), decoy_manifest)
+        self.assertTrue(resolved_schema_path.is_absolute())
+        self.assertTrue(resolved_schema_path.is_file())
+        self.assertNotEqual(resolved_schema_path.resolve(), decoy_schema)
+        self.assertEqual(json.loads(manifest_text)["scope"]["hero_id"], "silas")
+        self.assertEqual(json.loads(schema_text)["title"], "Astro Knights GameState")
         self.assertEqual(manifest["scope"]["hero_id"], "silas")
         self.assertEqual(schema["title"], "Astro Knights GameState")
         self.assertEqual(state.homeworld.name, "Ylong")

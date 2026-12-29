@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import random
 import unittest
 from dataclasses import replace
-from pathlib import Path
 
 import jsonschema
 
 from astro_knights_engine import (
-    DEFAULT_SCHEMA_PATH,
     BossCardInstance,
     BossCardType,
     BossPhase,
@@ -29,9 +26,8 @@ from astro_knights_engine import (
     apply_action,
     build_initial_mvp_state,
     get_legal_actions,
+    load_game_state_schema,
 )
-
-SCHEMA_PATH = DEFAULT_SCHEMA_PATH
 
 
 def _action_ids(state: GameState) -> list[str]:
@@ -766,7 +762,7 @@ class TestCardEdgeCasesAndSchemaConformance(unittest.TestCase):
         state = apply_action(state, f"play_card:{nc.instance_id}")
         # Validate mid-resolution pending_resolution state against round-trip AND Draft 2020-12 JSON Schema!
         self.assertEqual(GameState.from_json(state.to_json()), state)
-        schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema = load_game_state_schema()
         validator = jsonschema.Draft202012Validator(schema)
         self.assertEqual(list(validator.iter_errors(state.to_dict())), [])
 
